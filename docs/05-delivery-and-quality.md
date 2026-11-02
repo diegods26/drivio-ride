@@ -45,7 +45,8 @@ database files, generated output, or test credentials.
 ## CI baseline
 
 `.github/workflows/backend-ci.yml` runs the Maven `verify` lifecycle on pull
-requests to `develop` and `main`, using JDK 21 and a PostgreSQL 17 service. The
-workflow has read-only repository permissions and pins third-party actions to
-immutable commit SHAs. Additional quality gates will be added with explicit
-baselines rather than failing unpredictably on unrelated legacy issues.
+requests to `develop` and `main`, using JDK 21, PostgreSQL 17, and an isolated
+Redis 7 service. The workflow has read-only repository permissions and pins
+third-party actions to immutable commit SHAs. Additional quality gates will be
+added with explicit baselines rather than failing unpredictably on unrelated
+legacy issues.

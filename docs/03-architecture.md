@@ -30,19 +30,20 @@ flowchart LR
     Clients[Passenger, Driver, Admin clients\nplanned]
     Core[Drivio Core\nJava 21 / Spring Boot modular monolith]
     PostgreSQL[(PostgreSQL\ntransactional data)]
-    Redis[(Redis\nplanned: geospatial and ephemeral data)]
+    Redis[(Redis\nlocation GEO and short-lived snapshots)]
     Kafka[Kafka\nplanned: externalized asynchronous events]
     Mongo[(MongoDB\nplanned: documents or analytics where justified)]
     Clients -->|HTTPS REST / WebSocket| Core
     Core --> PostgreSQL
-    Core -.-> Redis
+    Core --> Redis
     Core -.-> Kafka
     Core -.-> Mongo
 ```
 
 Solid edges are part of the current baseline; dashed edges are planned and must
-not be represented as implemented capabilities. The local Compose environment
-currently provides PostgreSQL only.
+not be represented as implemented capabilities. PostgreSQL and Redis are
+available in local Compose. Kafka and MongoDB remain planned and are not yet
+used by the application.
 
 ## Module boundaries
 
@@ -83,6 +84,6 @@ Infrastructure-specific event brokers are adapters, not domain dependencies.
 - Adapter tests verify persistence, HTTP, messaging, and provider contracts.
 - End-to-end tests verify critical journeys against production-like dependencies.
 
-The first CI gate builds and runs the existing tests with PostgreSQL. Coverage,
+The first CI gate builds and runs the existing tests with PostgreSQL and Redis. Coverage,
 static-analysis, and dependency-vulnerability gates will be tightened as their
 scope and baselines are implemented, without hiding existing violations.

@@ -1,4 +1,14 @@
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: drivio-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-drivio-local-only}"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - drivio-redis-data:/data
+
   postgres:
     image: postgres:17
     container_name: drivio-postgres
@@ -17,3 +27,4 @@ services:
 
 volumes:
   drivio-postgres-data:
+  drivio-redis-data:
