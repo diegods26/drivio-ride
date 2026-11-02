@@ -38,6 +38,11 @@
   address read/delete by both owner ID and resource ID. Never accept an owner ID
   from the request body or URL. Treat saved addresses and phone numbers as
   sensitive personal data and do not log them.
+- Driver coordinates are sensitive personal data. Accept them only from the
+  authenticated, active, approved, online driver; impose freshness and
+  distributed rate limits; keep latest positions in Redis with a short TTL;
+  never persist a tracking history in PostgreSQL. Do not expose location to a
+  passenger until an active ride authorizes that exact relationship.
 - Keep secrets out of source control and use a secret manager for non-local
   environments. Compose defaults are strictly local development credentials.
 - Encrypt transport with TLS outside local development; restrict database

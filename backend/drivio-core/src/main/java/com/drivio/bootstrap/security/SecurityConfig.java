@@ -29,7 +29,9 @@ public class SecurityConfig {
                 .requestMatchers(
                         "/swagger-ui/**",
                         "/v3/api-docs/**",
-                        "/actuator/health/**").permitAll()
+                    "/actuator/health/**",
+                        "/ws/driver-location",
+                        "/ws/driver-location/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users", "/api/v1/drivers")
                     .permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

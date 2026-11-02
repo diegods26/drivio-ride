@@ -8,6 +8,13 @@ spring:
     password: ${POSTGRES_PASSWORD:drivio}
     driver-class-name: org.postgresql.Driver
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:drivio-local-only}
+      timeout: 2s
+
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -19,6 +26,14 @@ spring:
     properties:
       hibernate:
         format_sql: true
+
+drivio:
+  location:
+    websocket:
+      allowed-origins: ${DRIVIO_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4200}
+    maximum-age: ${DRIVIO_LOCATION_MAXIMUM_AGE:15s}
+    maximum-future-skew: ${DRIVIO_LOCATION_MAXIMUM_FUTURE_SKEW:5s}
+    cleanup-interval: ${DRIVIO_LOCATION_CLEANUP_INTERVAL:5000}
 
 logging:
   level:
