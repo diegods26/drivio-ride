@@ -17,17 +17,19 @@ trade-offs in `adr/`.
 - [ADR-0003: Public-client OAuth security](adr/ADR-0003-public-client-oauth.md)
 - [ADR-0004: Official driver-license verification](adr/ADR-0004-official-driver-license-verification.md)
 - [Driver location security and operations](06-driver-location.md)
+- [Ride lifecycle](07-ride-lifecycle.md)
 
 ## Current implementation position
 
 The backend currently contains identity/access, passenger self-service profile
-and Brazilian addresses, driver onboarding/vehicle review, and the first driver
-location ingestion slice over authenticated STOMP and Redis GEO. Passenger reads
-of driver locations remain intentionally unavailable until an active ride can
-authorize both participants. Electronic CNH verification is not configured;
-administrators can record a manual review, while the electronic verifier fails
-closed. Ride lifecycle, matching, payments, notifications, ratings, broader
-administration, and production observability remain planned.
+and Brazilian addresses, driver onboarding/vehicle review, and authenticated
+STOMP/Redis location ingestion. It also contains ride request, fare snapshot,
+lifecycle transitions, persistence, participant authorization and the protected
+location read. Passenger location reads require an active ride relationship.
+Electronic CNH verification is not configured; administrators can record a
+manual review, while the electronic verifier fails closed. Matching, payments,
+notifications, ratings, broader administration and production observability
+remain planned.
 
 The package directories for some planned contexts are placeholders, not
 implemented features. The frontend is intentionally deferred until the backend
