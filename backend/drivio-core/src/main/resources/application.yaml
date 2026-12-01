@@ -33,6 +33,8 @@ spring:
         format_sql: true
 
 drivio:
+  web:
+    allowed-origins: ${DRIVIO_WEB_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:5173,http://localhost:19006}
   location:
     websocket:
       allowed-origins: ${DRIVIO_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4200}

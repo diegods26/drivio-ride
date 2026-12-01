@@ -24,6 +24,7 @@ trade-offs in `adr/`.
 - [Administration and audit trail](11-administration-and-audit.md)
 - [Production readiness](12-production-readiness.md)
 - [Backend acceptance review](13-backend-acceptance.md)
+- [React Native frontend architecture](14-react-native-architecture.md)
 
 ## Current implementation position
 
