@@ -2,18 +2,18 @@
 
 ## Status
 
-| Phase | Scope | Status |
-|---|---|---|
-| 0 | Expo scaffold and backend connectivity | Complete |
-| 1 | Foundation, design system and passenger home shell | Complete; pending integration approval |
-| 2 | Authentication, SecureStore and role routing | In validation; OAuth PKCE redirects covered by backend test |
-| 3 | Passenger registration and profile | Planned |
-| 4 | Ride search, route selection and ride request | Planned |
-| 5 | Live ride, map, offers and WebSocket location | Planned |
-| 6 | Payment, ratings and notifications | Planned |
-| 7 | Driver workflows and availability | Planned |
-| 8 | Admin workflows and audit visibility | Planned |
-| 9 | Accessibility, offline states, E2E and release | Planned |
+| Phase | Scope                                              | Status                                                      |
+| ----- | -------------------------------------------------- | ----------------------------------------------------------- |
+| 0     | Expo scaffold and backend connectivity             | Complete                                                    |
+| 1     | Foundation, design system and passenger home shell | Complete; pending integration approval                      |
+| 2     | Authentication, SecureStore and role routing       | In validation; OAuth PKCE redirects covered by backend test |
+| 3     | Passenger registration and profile                 | Planned                                                     |
+| 4     | Ride search, route selection and ride request      | Planned                                                     |
+| 5     | Live ride, map, offers and WebSocket location      | Planned                                                     |
+| 6     | Payment, ratings and notifications                 | Planned                                                     |
+| 7     | Driver workflows and availability                  | Planned                                                     |
+| 8     | Admin workflows and audit visibility               | Planned                                                     |
+| 9     | Accessibility, offline states, E2E and release     | Planned                                                     |
 
 ## Phase 1: Foundation
 
@@ -70,6 +70,23 @@ Role routing moves to the phase that adds or consumes the explicit identity cont
 - Implementation branch: `feature/frontend-phase-2-auth-session`
 - Conventional commit after validation.
 - Merge only after explicit approval.
+
+## Visual identity
+
+The mobile UI follows the Obsidian Blue direction:
+
+- `#090D16` for the primary application background.
+- `#121A29` for elevated surfaces and map panels.
+- `#263449` for borders, muted surfaces and secondary controls.
+- `#3B82F6` for primary actions, active navigation and route markers.
+- `#F8FAFC` for primary text.
+- `#94A3B8` for secondary text and disabled metadata.
+- `#F87171` for destructive actions and offline/critical states.
+
+Visual colors are centralized in `src/theme.ts`. Components and screens must
+consume theme tokens instead of introducing one-off hex values. The palette is
+shared across mobile and web, with platform-specific layout but no divergent
+brand identity.
 
 ## Quality gates
 
