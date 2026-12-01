@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchHealth } from '../services/api';
 import { colors, radius, spacing } from '../theme';
@@ -37,7 +38,7 @@ export default function PassengerHomeScreen() {
             <Pressable accessibilityRole="button" accessibilityLabel="Notificações" style={styles.iconButton}>
               <Ionicons name="notifications-outline" size={21} color={colors.ink} />
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Perfil" style={styles.avatarButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Perfil" onPress={() => router.push('/login')} style={styles.avatarButton}>
               <Ionicons name="person" size={16} color="#FFFFFF" />
             </Pressable>
           </View>
@@ -111,7 +112,7 @@ export default function PassengerHomeScreen() {
             <Ionicons name="chatbubble-outline" size={21} color={colors.muted} />
             <Text style={styles.navLabel}>Ajuda</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.navItem}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/login')} style={styles.navItem}>
             <Ionicons name="person-outline" size={21} color={colors.muted} />
             <Text style={styles.navLabel}>Conta</Text>
           </Pressable>

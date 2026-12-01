@@ -6,7 +6,7 @@
 |---|---|---|
 | 0 | Expo scaffold and backend connectivity | Complete |
 | 1 | Foundation, design system and passenger home shell | Complete; pending integration approval |
-| 2 | Authentication, SecureStore and role routing | Planned |
+| 2 | Authentication, SecureStore and role routing | In validation; OAuth PKCE redirects covered by backend test |
 | 3 | Passenger registration and profile | Planned |
 | 4 | Ride search, route selection and ride request | Planned |
 | 5 | Live ride, map, offers and WebSocket location | Planned |
@@ -36,6 +36,38 @@
 ### Gitflow
 
 - Implementation branch: `feature/frontend-phase-1-foundation`
+- Conventional commit after validation.
+- Merge only after explicit approval.
+
+## Phase 2: Authentication and Session
+
+### Goals
+
+- Complete Authorization Code with PKCE for web and native redirect URIs.
+- Store access/expiry state in Expo SecureStore on native platforms.
+- Prevent protected account screens from rendering without an active session.
+- Display a retryable OAuth callback state for cancellation or exchange failure.
+- Keep role routing disabled until the server exposes an explicit role claim or `/me` contract.
+
+### Acceptance criteria
+
+- Web redirect `http://localhost:8081/auth/callback` is registered.
+- Native redirect `drivio://auth/callback` is registered.
+- PKCE authorization and code exchange have backend tests.
+- Access tokens are not stored in source, AsyncStorage or web session storage.
+- PKCE verifier is temporary and removed after callback.
+- Login and callback screens work in Expo web without layout overflow.
+- Account logout invalidates local session state.
+
+### Remaining gap
+
+The backend does not yet expose role claims or a dedicated `/me` endpoint. Phase 2
+must therefore verify session state, not infer passenger/driver/admin privileges.
+Role routing moves to the phase that adds or consumes the explicit identity contract.
+
+### Gitflow
+
+- Implementation branch: `feature/frontend-phase-2-auth-session`
 - Conventional commit after validation.
 - Merge only after explicit approval.
 

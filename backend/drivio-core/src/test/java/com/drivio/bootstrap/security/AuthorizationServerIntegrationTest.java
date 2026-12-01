@@ -137,6 +137,24 @@ public class AuthorizationServerIntegrationTest {
                 .doesNotContain("\"refresh_token\"");
     }
 
+    @Test
+    @WithMockUser(username = "diego@gmail.com", roles = "PASSENGER")
+    void shouldAcceptNativeMobilePkceRedirect() throws Exception {
+        String codeVerifier = generateCodeVerifier();
+        String codeChallenge = generateCodeChallenge(codeVerifier);
+
+        mockMvc.perform(get("/oauth2/authorize")
+                        .queryParam("response_type", "code")
+                        .queryParam("client_id", CLIENT_ID)
+                        .queryParam("redirect_uri", "drivio://auth/callback")
+                        .queryParam("scope", "api.read")
+                        .queryParam("state", "mobile-state")
+                        .queryParam("code_challenge", codeChallenge)
+                        .queryParam("code_challenge_method", "S256"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("drivio://auth/callback?code=*&state=mobile-state"));
+    }
+
     private static String generateCodeVerifier()
             throws Exception {
 

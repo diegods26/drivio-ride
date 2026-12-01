@@ -71,9 +71,9 @@ public class AuthorizationServerConfig {
                         .authorizationGrantType(
                                 AuthorizationGrantType.AUTHORIZATION_CODE
                         )
-                        .redirectUri(
-                                "http://localhost:5173/auth/callback"
-                        )
+                        .redirectUri("http://localhost:5173/auth/callback")
+                        .redirectUri("http://localhost:8081/auth/callback")
+                        .redirectUri("drivio://auth/callback")
                         .scope("api.read")
                         .scope("api.write")
                         .clientSettings(
