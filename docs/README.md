@@ -23,6 +23,7 @@ trade-offs in `adr/`.
 - [Notifications and ratings](10-notifications-and-ratings.md)
 - [Administration and audit trail](11-administration-and-audit.md)
 - [Production readiness](12-production-readiness.md)
+- [Backend acceptance review](13-backend-acceptance.md)
 
 ## Current implementation position
 
@@ -41,8 +42,8 @@ participants. Administrative approval actions emit append-only audit events and
 broader production observability remains planned.
 
 The package directories for some planned contexts are placeholders, not
-implemented features. The frontend is intentionally deferred until the backend
-MVP has been completed and reviewed.
+implemented features. Frontend work is intentionally deferred until the Fase 12
+backend acceptance review is approved and integrated.
 
 ## Delivery phases
 
