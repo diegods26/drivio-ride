@@ -1,4 +1,9 @@
+server:
+  shutdown: graceful
+
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: drivio-core
 
@@ -35,7 +40,23 @@ drivio:
     maximum-future-skew: ${DRIVIO_LOCATION_MAXIMUM_FUTURE_SKEW:5s}
     cleanup-interval: ${DRIVIO_LOCATION_CLEANUP_INTERVAL:5000}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
 logging:
   level:
-    org.flywaydb: DEBUG
-    org.springframework.boot.autoconfigure.flyway: DEBUG
+    org.flywaydb: INFO
+    org.springframework.boot.autoconfigure.flyway: INFO
