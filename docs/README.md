@@ -21,6 +21,7 @@ trade-offs in `adr/`.
 - [Driver matching and Redis offers](08-driver-matching.md)
 - [Simulated payments and payment events](09-simulated-payments.md)
 - [Notifications and ratings](10-notifications-and-ratings.md)
+- [Administration and audit trail](11-administration-and-audit.md)
 
 ## Current implementation position
 
@@ -35,7 +36,8 @@ explicit Redis offers for eligible nearby drivers, so acceptance requires both
 an assigned driver and a live offer. Completed rides can be paid once through a
 simulated BRL payment adapter with persisted success/failure events. Private
 in-app notifications and bilateral 1-5 ride ratings are persisted and scoped to
-participants. Broader administration and production observability remain planned.
+participants. Administrative approval actions emit append-only audit events and
+broader production observability remains planned.
 
 The package directories for some planned contexts are placeholders, not
 implemented features. The frontend is intentionally deferred until the backend
