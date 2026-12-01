@@ -22,6 +22,7 @@ trade-offs in `adr/`.
 - [Simulated payments and payment events](09-simulated-payments.md)
 - [Notifications and ratings](10-notifications-and-ratings.md)
 - [Administration and audit trail](11-administration-and-audit.md)
+- [Production readiness](12-production-readiness.md)
 
 ## Current implementation position
 
