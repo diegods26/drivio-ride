@@ -63,6 +63,11 @@ public class RideController {
         return manageRidesUseCase.getRide(rideId);
     }
 
+    @GetMapping("/offers")
+    public List<RideView> getOffers() {
+        return lifecycleUseCase.getOffers();
+    }
+
     @GetMapping
     public List<RideView> getRideHistory() {
         return manageRidesUseCase.getRideHistory();

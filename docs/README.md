@@ -18,6 +18,7 @@ trade-offs in `adr/`.
 - [ADR-0004: Official driver-license verification](adr/ADR-0004-official-driver-license-verification.md)
 - [Driver location security and operations](06-driver-location.md)
 - [Ride lifecycle](07-ride-lifecycle.md)
+- [Driver matching and Redis offers](08-driver-matching.md)
 
 ## Current implementation position
 
@@ -27,9 +28,10 @@ STOMP/Redis location ingestion. It also contains ride request, fare snapshot,
 lifecycle transitions, persistence, participant authorization and the protected
 location read. Passenger location reads require an active ride relationship.
 Electronic CNH verification is not configured; administrators can record a
-manual review, while the electronic verifier fails closed. Matching, payments,
-notifications, ratings, broader administration and production observability
-remain planned.
+manual review, while the electronic verifier fails closed. Ride matching uses
+explicit Redis offers for eligible nearby drivers, so acceptance requires both
+an assigned driver and a live offer. Payments, notifications, ratings, broader
+administration and production observability remain planned.
 
 The package directories for some planned contexts are placeholders, not
 implemented features. The frontend is intentionally deferred until the backend

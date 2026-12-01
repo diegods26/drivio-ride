@@ -12,6 +12,7 @@ import com.drivio.ride.domain.model.RideActorType;
 import com.drivio.ride.domain.service.FareCalculator;
 import com.drivio.ride.domain.valueobject.Coordinate;
 import com.drivio.ride.domain.valueobject.RideRoute;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,15 +25,27 @@ public class ManageRidesService implements ManageRidesUseCase {
     private final CurrentRideActorProvider currentRideActorProvider;
     private final RideRepository rideRepository;
     private final FareCalculator fareCalculator;
+    private final MatchRideService matchRideService;
 
     public ManageRidesService(
             CurrentRideActorProvider currentRideActorProvider,
             RideRepository rideRepository,
             FareCalculator fareCalculator
     ) {
+        this(currentRideActorProvider, rideRepository, fareCalculator, null);
+    }
+
+    @Autowired
+    public ManageRidesService(
+            CurrentRideActorProvider currentRideActorProvider,
+            RideRepository rideRepository,
+            FareCalculator fareCalculator,
+            MatchRideService matchRideService
+    ) {
         this.currentRideActorProvider = currentRideActorProvider;
         this.rideRepository = rideRepository;
         this.fareCalculator = fareCalculator;
+        this.matchRideService = matchRideService;
     }
 
     @Override
@@ -47,7 +60,8 @@ public class ManageRidesService implements ManageRidesUseCase {
                 new Coordinate(command.destinationLatitude(), command.destinationLongitude())
         );
         Ride ride = Ride.request(actor.id(), route, fareCalculator.estimate(route));
-        return toView(rideRepository.save(ride));
+        Ride saved = rideRepository.save(ride);
+        return toView(matchRideService == null ? saved : matchRideService.match(saved));
     }
 
     @Override

@@ -5,13 +5,16 @@ import com.drivio.ride.application.dto.CurrentRideActor;
 import com.drivio.ride.application.dto.RideView;
 import com.drivio.ride.application.port.in.ManageRideLifecycleUseCase;
 import com.drivio.ride.application.port.out.CurrentRideActorProvider;
+import com.drivio.ride.application.port.out.RideMatchingStore;
 import com.drivio.ride.application.port.out.RideRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.drivio.ride.domain.model.Ride;
 import com.drivio.ride.domain.model.RideActorType;
 import com.drivio.ride.domain.valueobject.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -19,13 +22,42 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
 
     private final CurrentRideActorProvider actorProvider;
     private final RideRepository rideRepository;
+    private final RideMatchingStore matchingStore;
 
     public ManageRideLifecycleService(
             CurrentRideActorProvider actorProvider,
             RideRepository rideRepository
     ) {
+        this(actorProvider, rideRepository, null);
+    }
+
+    @Autowired
+    public ManageRideLifecycleService(
+            CurrentRideActorProvider actorProvider,
+            RideRepository rideRepository,
+            RideMatchingStore matchingStore
+    ) {
         this.actorProvider = actorProvider;
         this.rideRepository = rideRepository;
+        this.matchingStore = matchingStore;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RideView> getOffers() {
+        UUID driverId = requireDriver().id();
+        if (matchingStore == null) {
+            return List.of();
+        }
+        return matchingStore.findOfferRideIds(driverId).stream()
+                .map(rideRepository::findById)
+                .flatMap(java.util.Optional::stream)
+                .filter(ride -> ride.driverId() != null)
+                .filter(ride -> ride.driverId().equals(driverId))
+                .filter(ride -> matchingStore.hasOffer(ride.id(), driverId))
+                .filter(ride -> ride.status() == com.drivio.ride.domain.model.RideStatus.MATCHING)
+                .map(ManageRideLifecycleService::toView)
+                .toList();
     }
 
     @Override
@@ -38,7 +70,14 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
                 throw new IllegalStateException("Driver already has an active ride");
             }
         });
-        return toView(rideRepository.save(ride.accept(actor.id())));
+        if (matchingStore != null && !matchingStore.hasOffer(rideId, actor.id())) {
+            throw new IllegalStateException("Ride offer expired or does not belong to this driver");
+        }
+        Ride accepted = rideRepository.save(ride.accept(actor.id()));
+        if (matchingStore != null) {
+            matchingStore.revokeOffer(rideId, actor.id());
+        }
+        return toView(accepted);
     }
 
     @Override
