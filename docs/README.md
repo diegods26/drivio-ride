@@ -19,6 +19,7 @@ trade-offs in `adr/`.
 - [Driver location security and operations](06-driver-location.md)
 - [Ride lifecycle](07-ride-lifecycle.md)
 - [Driver matching and Redis offers](08-driver-matching.md)
+- [Simulated payments and payment events](09-simulated-payments.md)
 
 ## Current implementation position
 
@@ -30,8 +31,9 @@ location read. Passenger location reads require an active ride relationship.
 Electronic CNH verification is not configured; administrators can record a
 manual review, while the electronic verifier fails closed. Ride matching uses
 explicit Redis offers for eligible nearby drivers, so acceptance requires both
-an assigned driver and a live offer. Payments, notifications, ratings, broader
-administration and production observability remain planned.
+an assigned driver and a live offer. Completed rides can be paid once through a
+simulated BRL payment adapter with persisted success/failure events. Notifications,
+ratings, broader administration and production observability remain planned.
 
 The package directories for some planned contexts are placeholders, not
 implemented features. The frontend is intentionally deferred until the backend
