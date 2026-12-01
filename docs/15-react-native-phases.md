@@ -1,0 +1,57 @@
+# React Native Delivery Phases
+
+## Status
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Expo scaffold and backend connectivity | Complete |
+| 1 | Foundation, design system and passenger home shell | Complete; pending integration approval |
+| 2 | Authentication, SecureStore and role routing | Planned |
+| 3 | Passenger registration and profile | Planned |
+| 4 | Ride search, route selection and ride request | Planned |
+| 5 | Live ride, map, offers and WebSocket location | Planned |
+| 6 | Payment, ratings and notifications | Planned |
+| 7 | Driver workflows and availability | Planned |
+| 8 | Admin workflows and audit visibility | Planned |
+| 9 | Accessibility, offline states, E2E and release | Planned |
+
+## Phase 1: Foundation
+
+### Goals
+
+- Replace the technical welcome with a polished passenger home shell.
+- Define responsive design tokens for spacing, typography, radius and colors.
+- Build reusable button, icon, status and route card components.
+- Establish feature folders and navigation placeholders without claiming API flows.
+- Keep backend health visible as a development diagnostic, not as primary product UI.
+
+### Acceptance criteria
+
+- Home works on phone widths and desktop web without overlap.
+- Primary ride action is accessible and visually dominant.
+- Backend status does not obscure the main workflow.
+- Reusable components use typed props and stable dimensions.
+- TypeScript, ESLint, Expo Doctor and web bundling remain green.
+
+### Gitflow
+
+- Implementation branch: `feature/frontend-phase-1-foundation`
+- Conventional commit after validation.
+- Merge only after explicit approval.
+
+## Quality gates
+
+- TypeScript strict mode has no errors.
+- ESLint has no errors or warnings in changed files.
+- Expo Doctor reports no dependency mismatch.
+- Web bundle renders without console or layout errors.
+- Native modules remain SDK-compatible.
+- Tokens and secrets follow the backend contract and are never committed.
+
+## Security gates
+
+- Access tokens are stored only in Expo SecureStore.
+- No client secret is present in application configuration.
+- API URLs are environment-configurable and public values only.
+- Role-sensitive UI routes remain secondary to backend authorization.
+- Location permission is requested explicitly after a user action.
