@@ -1,5 +1,6 @@
 package com.drivio.ride.infrastructure.persistence.jpa;
 
+import com.drivio.ride.application.dto.MatchingProcessingLease;
 import com.drivio.ride.application.port.out.MatchingRoundRepository;
 import com.drivio.ride.domain.model.MatchingRound;
 import com.drivio.ride.domain.model.MatchingRoundStatus;
@@ -8,11 +9,15 @@ import com.drivio.ride.domain.valueobject.MatchingStrategy;
 import com.drivio.ride.infrastructure.persistence.jpa.entity.MatchingRoundJpaEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.PageRequest;
-import java.time.Instant;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.stereotype.Repository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.ResultSet;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,14 +25,15 @@ import java.util.UUID;
 
 @Repository
 public class MatchingRoundJpaAdapter implements MatchingRoundRepository {
-
     private final MatchingRoundJpaRepository repository;
+    private final JdbcTemplate jdbcTemplate;
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public MatchingRoundJpaAdapter(MatchingRoundJpaRepository repository) {
+    public MatchingRoundJpaAdapter(MatchingRoundJpaRepository repository, JdbcTemplate jdbcTemplate) {
         this.repository = repository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -39,13 +45,8 @@ public class MatchingRoundJpaAdapter implements MatchingRoundRepository {
             entityManager.persist(entity);
         } else {
             validateUpdate(entity, round);
-            if (entity.getStatus() != round.status()) {
-                entity.updateFrom(round);
-            }
+            if (entity.getStatus() != round.status()) entity.updateFrom(round);
         }
-        // Flush the state transition before a subsequent OPEN round is inserted.
-        // PostgreSQL's partial unique index is immediate, so insert-before-update
-        // flush ordering must not temporarily create two OPEN rounds for one ride.
         entityManager.flush();
         return toDomain(entity);
     }
@@ -72,27 +73,102 @@ public class MatchingRoundJpaAdapter implements MatchingRoundRepository {
 
     @Override
     @Transactional
-    public boolean advanceCandidateScanOffset(UUID roundId, int expectedOffset, int scannedCount) {
+    public Optional<MatchingProcessingLease> tryAcquireProcessingLease(
+            UUID roundId, UUID ownerId, Duration duration) {
+        validateDuration(duration);
+        Optional<Long> token = jdbcTemplate.query("""
+                UPDATE matching_rounds
+                   SET processing_lease_owner = ?,
+                       processing_lease_until = clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                       processing_lease_fencing_token = processing_lease_fencing_token + 1,
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'OPEN'
+                   AND (processing_lease_owner IS NULL OR processing_lease_until <= clock_timestamp())
+                RETURNING processing_lease_fencing_token
+                """, ps -> {
+            ps.setObject(1, ownerId);
+            ps.setLong(2, duration.toMillis());
+            ps.setObject(3, roundId);
+        }, rs -> rs.next() ? Optional.of(rs.getLong(1)) : Optional.empty());
+        if (token.isEmpty()) return Optional.empty();
+        return Optional.of(new MatchingProcessingLease(roundId, ownerId, token.orElseThrow()));
+    }
+
+    @Override
+    @Transactional
+    public boolean renewProcessingLease(MatchingProcessingLease lease, Duration duration) {
+        validateDuration(duration);
+        int updated = jdbcTemplate.update("""
+                UPDATE matching_rounds
+                   SET processing_lease_until = clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'OPEN'
+                   AND processing_lease_owner = ?
+                   AND processing_lease_fencing_token = ?
+                   AND processing_lease_until > clock_timestamp()
+                """, duration.toMillis(), lease.roundId(), lease.ownerId(), lease.fencingToken());
+        return updated == 1;
+    }
+
+    @Override
+    @Transactional
+    public boolean assertProcessingLease(MatchingProcessingLease lease) {
+        Boolean found = jdbcTemplate.query("""
+            SELECT id
+              FROM matching_rounds
+             WHERE id = ?
+               AND status = 'OPEN'
+               AND processing_lease_owner = ?
+               AND processing_lease_fencing_token = ?
+               AND processing_lease_until > clock_timestamp()
+             FOR UPDATE
+            """,
+                ps -> {
+                    ps.setObject(1, lease.roundId());
+                    ps.setObject(2, lease.ownerId());
+                    ps.setLong(3, lease.fencingToken());
+                },
+                (ResultSetExtractor<Boolean>) ResultSet::next
+        );
+
+        return Boolean.TRUE.equals(found);
+    }
+
+    @Override
+    @Transactional
+    public boolean advanceCandidateScanOffset(
+            MatchingProcessingLease lease, int expectedOffset, int scannedCount) {
         if (scannedCount < 0) throw new IllegalArgumentException("Scanned candidate count cannot be negative");
-        if (scannedCount == 0) return true;
-        return repository.advanceCandidateScanOffset(roundId, expectedOffset, scannedCount,
-                MatchingRoundStatus.OPEN) == 1;
+        if (scannedCount == 0) return assertProcessingLease(lease);
+        if (!assertProcessingLease(lease)) return false;
+        int updated = jdbcTemplate.update("""
+                UPDATE matching_rounds
+                   SET candidate_scan_offset = candidate_scan_offset + ?,
+                       version = version + 1
+                 WHERE id = ?
+                   AND status = 'OPEN'
+                   AND candidate_scan_offset = ?
+                   AND processing_lease_owner = ?
+                   AND processing_lease_fencing_token = ?
+                """, scannedCount, lease.roundId(), expectedOffset, lease.ownerId(), lease.fencingToken());
+        return updated == 1;
     }
 
     @Override
     @Transactional
-    public boolean tryAcquireProcessingLease(UUID roundId, UUID ownerId, Instant now, Instant leaseUntil) {
-        if (leaseUntil.isBefore(now) || leaseUntil.equals(now)) {
-            throw new IllegalArgumentException("Lease expiration must be after acquisition time");
-        }
-        return repository.tryAcquireProcessingLease(roundId, ownerId, now, leaseUntil,
-                MatchingRoundStatus.OPEN) == 1;
-    }
-
-    @Override
-    @Transactional
-    public boolean releaseProcessingLease(UUID roundId, UUID ownerId) {
-        return repository.releaseProcessingLease(roundId, ownerId) == 1;
+    public boolean releaseProcessingLease(MatchingProcessingLease lease) {
+        int updated = jdbcTemplate.update("""
+                UPDATE matching_rounds
+                   SET processing_lease_owner = NULL,
+                       processing_lease_until = NULL,
+                       version = version + 1
+                 WHERE id = ?
+                   AND processing_lease_owner = ?
+                   AND processing_lease_fencing_token = ?
+                """, lease.roundId(), lease.ownerId(), lease.fencingToken());
+        return updated == 1;
     }
 
     @Override
@@ -100,25 +176,26 @@ public class MatchingRoundJpaAdapter implements MatchingRoundRepository {
     public List<MatchingRound> findRecoverableOpenRoundsCreatedBefore(Instant cutoff, int limit) {
         if (limit < 1) throw new IllegalArgumentException("Limit must be positive");
         return repository.findRecoverableOpenRoundsCreatedBefore(
-                        MatchingRoundStatus.OPEN, RideOfferStatus.PENDING,
-                        cutoff, PageRequest.of(0, limit))
+                        MatchingRoundStatus.OPEN, RideOfferStatus.PENDING, cutoff, PageRequest.of(0, limit))
                 .stream().map(MatchingRoundJpaAdapter::toDomain).toList();
     }
 
+    private static void validateDuration(Duration duration) {
+        if (duration == null || duration.isZero() || duration.isNegative() || duration.toMillis() < 1) {
+            throw new IllegalArgumentException("Lease duration must be at least one millisecond");
+        }
+    }
+
     private static void validateUpdate(MatchingRoundJpaEntity current, MatchingRound requested) {
-        MatchingStrategy requestedStrategy = requested.strategy();
-        boolean sameStrategy = current.getCategory() == requestedStrategy.category()
-                && current.getSearchRadiusKm().compareTo(requestedStrategy.searchRadiusKm()) == 0
-                && current.getPlatformCommissionPercent()
-                        .compareTo(requestedStrategy.platformCommissionPercent()) == 0
-                && current.getReason() == requestedStrategy.reason();
+        MatchingStrategy strategy = requested.strategy();
+        boolean sameStrategy = current.getCategory() == strategy.category()
+                && current.getSearchRadiusKm().compareTo(strategy.searchRadiusKm()) == 0
+                && current.getPlatformCommissionPercent().compareTo(strategy.platformCommissionPercent()) == 0
+                && current.getReason() == strategy.reason();
         boolean sameIdentity = current.getRideId().equals(requested.rideId())
                 && current.getNumber() == requested.number()
-                && current.getCreatedAt().equals(requested.createdAt())
-                && sameStrategy;
-        if (!sameIdentity) {
-            throw new IllegalStateException("Matching round identity and strategy are immutable");
-        }
+                && current.getCreatedAt().equals(requested.createdAt()) && sameStrategy;
+        if (!sameIdentity) throw new IllegalStateException("Matching round identity and strategy are immutable");
         if (current.getCandidateScanOffset() != requested.candidateScanOffset()) {
             throw new IllegalStateException("Candidate snapshot offset must be advanced through its atomic repository operation");
         }
@@ -133,7 +210,6 @@ public class MatchingRoundJpaAdapter implements MatchingRoundRepository {
         MatchingStrategy strategy = new MatchingStrategy(entity.getCategory(), entity.getSearchRadiusKm(),
                 entity.getPlatformCommissionPercent(), entity.getReason());
         return MatchingRound.restore(entity.getId(), entity.getRideId(), entity.getNumber(), strategy,
-                entity.getStatus(), entity.getCreatedAt(), entity.getCompletedAt(),
-                entity.getCandidateScanOffset());
+                entity.getStatus(), entity.getCreatedAt(), entity.getCompletedAt(), entity.getCandidateScanOffset());
     }
 }
