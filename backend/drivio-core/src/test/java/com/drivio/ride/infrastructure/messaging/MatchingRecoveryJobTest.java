@@ -34,4 +34,25 @@ class MatchingRecoveryJobTest {
 
         verify(continuation).continueMatching(rideId, round.id());
     }
+
+    @Test
+    void shouldContinueRecoveringOtherRoundsWhenOneRoundFails() {
+        UUID firstRideId = UUID.randomUUID();
+        UUID secondRideId = UUID.randomUUID();
+        MatchingRound first = MatchingRound.start(firstRideId, 1,
+                new MatchingStrategyPolicy().initialStrategy(RideCategory.STANDARD),
+                Instant.parse("2026-12-13T12:00:00Z"));
+        MatchingRound second = MatchingRound.start(secondRideId, 1,
+                new MatchingStrategyPolicy().initialStrategy(RideCategory.COMFORT),
+                Instant.parse("2026-12-13T12:00:01Z"));
+        when(rounds.findRecoverableOpenRoundsCreatedBefore(Instant.parse("2026-12-13T12:00:08Z"), 50))
+                .thenReturn(List.of(first, second));
+        doThrow(new IllegalStateException("temporary matching failure"))
+                .when(continuation).continueMatching(firstRideId, first.id());
+
+        new MatchingRecoveryJob(rounds, continuation, clock).recoverOpenRounds();
+
+        verify(continuation).continueMatching(firstRideId, first.id());
+        verify(continuation).continueMatching(secondRideId, second.id());
+    }
 }

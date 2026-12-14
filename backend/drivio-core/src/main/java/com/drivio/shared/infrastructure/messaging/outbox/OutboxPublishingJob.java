@@ -64,10 +64,17 @@ public class OutboxPublishingJob {
     public void publishPendingMessages() {
         Instant now = clock.instant();
         UUID workerId = UUID.randomUUID();
-        List<OutboxMessage> claimed = repository.claimReadyToPublish(
-                now, now.plus(leaseDuration), batchSize, workerId);
 
-        Map<OutboxMessage, CompletableFuture<SendResult<String, String>>> sends = new LinkedHashMap<>();
+        List<OutboxMessage> claimed = repository.claimReadyToPublish(
+                now,
+                now.plus(leaseDuration),
+                batchSize,
+                workerId
+        );
+
+        Map<OutboxMessage, CompletableFuture<SendResult<String, String>>> sends =
+                new LinkedHashMap<>();
+
         for (OutboxMessage message : claimed) {
             try {
                 // Start every send before waiting so the lease is not consumed by sequential network waits.
@@ -77,33 +84,80 @@ public class OutboxPublishingJob {
             }
         }
 
-        // One deadline applies to the whole concurrently-dispatched batch. Applying sendTimeout
-        // separately to each future could make a batch of N slow sends wait up to N * sendTimeout,
-        // outliving the lease and allowing another worker to reclaim messages still being processed.
+        // One deadline applies to the whole concurrently-dispatched batch.
+        // Applying sendTimeout separately to each future could make a batch of N slow sends
+        // wait up to N * sendTimeout, outliving the lease and allowing another worker
+        // to reclaim messages still being processed.
         long batchDeadlineNanos = System.nanoTime() + sendTimeout.toNanos();
-        for (Map.Entry<OutboxMessage, CompletableFuture<SendResult<String, String>>> entry : sends.entrySet()) {
+
+        for (Map.Entry<OutboxMessage, CompletableFuture<SendResult<String, String>>> entry
+                : sends.entrySet()) {
+
             OutboxMessage message = entry.getKey();
+
             try {
                 long remainingNanos = batchDeadlineNanos - System.nanoTime();
+
                 if (remainingNanos <= 0) {
                     throw new TimeoutException("Outbox batch send deadline exceeded");
                 }
+
                 entry.getValue().get(remainingNanos, TimeUnit.NANOSECONDS);
-                boolean marked = repository.markPublished(message.eventId(), workerId, clock.instant());
-                if (!marked) log.warn("Outbox event {} was sent but its lease is no longer owned by this worker",
-                        message.eventId());
+
+                boolean marked = repository.markPublished(
+                        message.eventId(),
+                        workerId,
+                        clock.instant()
+                );
+
+                if (!marked) {
+                    log.warn(
+                            "Outbox event {} was sent but its lease is no longer owned by this worker",
+                            message.eventId()
+                    );
+                }
+
             } catch (Exception failure) {
-                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                if (failure instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+
                 Duration delay = backoffPolicy.delayForAttempt(message.attempts());
                 Instant retryAt = clock.instant().plus(delay);
                 String error = describe(failure);
-                boolean scheduled = repository.scheduleRetry(message.eventId(), workerId, retryAt, error);
-                if (scheduled) {
-                    log.warn("Failed to publish outbox event {}. Retry scheduled at {}",
-                            message.eventId(), retryAt, failure);
-                } else {
-                    log.warn("Failed to publish outbox event {}, but this worker no longer owns its lease",
-                            message.eventId(), failure);
+
+                try {
+                    boolean scheduled = repository.scheduleRetry(
+                            message.eventId(),
+                            workerId,
+                            retryAt,
+                            error
+                    );
+
+                    if (scheduled) {
+                        log.warn(
+                                "Failed to publish outbox event {}. Retry scheduled at {}",
+                                message.eventId(),
+                                retryAt,
+                                failure
+                        );
+                    } else {
+                        log.warn(
+                                "Failed to publish outbox event {}, but this worker no longer owns its lease",
+                                message.eventId(),
+                                failure
+                        );
+                    }
+
+                } catch (RuntimeException schedulingFailure) {
+                    schedulingFailure.addSuppressed(failure);
+
+                    log.error(
+                            "Could not schedule retry for outbox event {}. " +
+                                    "Its lease will expire and allow a future worker to reclaim it.",
+                            message.eventId(),
+                            schedulingFailure
+                    );
                 }
             }
         }

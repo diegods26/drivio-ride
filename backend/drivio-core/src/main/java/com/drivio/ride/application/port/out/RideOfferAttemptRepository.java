@@ -45,4 +45,11 @@ public interface RideOfferAttemptRepository {
 
     /** Returns a bounded page of delivered offers whose response deadline has elapsed. */
     List<UUID> findDuePendingAttemptIds(Instant now, int limit);
+
+    /**
+     * Schedules a retry for an overdue offer whose expiration processing failed.
+     * The update only applies while the attempt remains pending and overdue.
+     */
+    boolean scheduleExpirationRetry(UUID attemptId, Instant now, Instant retryAt);
+
 }

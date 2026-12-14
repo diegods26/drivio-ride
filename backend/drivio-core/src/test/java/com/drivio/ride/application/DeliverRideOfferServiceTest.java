@@ -118,4 +118,34 @@ class DeliverRideOfferServiceTest {
 
         assertThat(service.retryPendingUndelivered()).isEqualTo(1);
     }
+
+    @Test
+    void shouldContinueRetryBatchWhenOneDriverDeliveryFails() {
+        UUID secondDriverId = UUID.randomUUID();
+        RideRouteSnapshot secondSnapshot = new RideRouteSnapshot(
+                secondDriverId, new Coordinate(-23.54, -46.62),
+                ride.route().origin(), ride.route().destination(),
+                new RouteEstimate(1_500, 300, "approach-2"),
+                new RouteEstimate(4_500, 900, "trip-2"),
+                NOW.plusSeconds(2));
+        RideOfferAttempt secondAttempt = RideOfferAttempt.create(
+                round.id(), ride.id(), secondSnapshot, NOW.plusSeconds(2));
+
+        when(attempts.claimNextPendingUndeliveredForDispatch(
+                NOW.plusSeconds(3), NOW, 50)).thenReturn(List.of(attempt, secondAttempt));
+        when(rides.findById(ride.id())).thenReturn(Optional.of(ride));
+        when(recipients.findEligiblePrincipal(driverId, RideCategory.COMFORT))
+                .thenReturn(Optional.of("failing-driver@example.com"));
+        when(recipients.findEligiblePrincipal(secondDriverId, RideCategory.COMFORT))
+                .thenReturn(Optional.of("healthy-driver@example.com"));
+        when(gateway.sendToDriver(eq("failing-driver@example.com"), any(DriverRideOfferMessage.class)))
+                .thenThrow(new IllegalStateException("temporary websocket failure"));
+        when(gateway.sendToDriver(eq("healthy-driver@example.com"), any(DriverRideOfferMessage.class)))
+                .thenReturn(true);
+
+        assertThat(service.retryPendingUndelivered()).isEqualTo(1);
+
+        verify(gateway).sendToDriver(eq("failing-driver@example.com"), any(DriverRideOfferMessage.class));
+        verify(gateway).sendToDriver(eq("healthy-driver@example.com"), any(DriverRideOfferMessage.class));
+    }
 }
