@@ -1,5 +1,6 @@
 package com.drivio.ride.application.usecase;
 
+import com.drivio.ride.application.dto.MatchingProcessingLease;
 import com.drivio.ride.application.port.out.MatchingRoundRepository;
 import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.port.out.RideRepository;
@@ -22,10 +23,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** Closes an exhausted round and atomically creates the next strategy round or ends matching. */
+/** Closes an exhausted round and starts the next one while holding the current fencing lock. */
 @Service
 public class CompleteMatchingRoundService {
-
     private final RideRepository rideRepository;
     private final MatchingRoundRepository roundRepository;
     private final RideOfferAttemptRepository attemptRepository;
@@ -33,14 +33,9 @@ public class CompleteMatchingRoundService {
     private final IntegrationEventPublisher eventPublisher;
     private final Clock clock;
 
-    public CompleteMatchingRoundService(
-            RideRepository rideRepository,
-            MatchingRoundRepository roundRepository,
-            RideOfferAttemptRepository attemptRepository,
-            MatchingStrategyPolicy strategyPolicy,
-            IntegrationEventPublisher eventPublisher,
-            Clock clock
-    ) {
+    public CompleteMatchingRoundService(RideRepository rideRepository, MatchingRoundRepository roundRepository,
+            RideOfferAttemptRepository attemptRepository, MatchingStrategyPolicy strategyPolicy,
+            IntegrationEventPublisher eventPublisher, Clock clock) {
         this.rideRepository = rideRepository;
         this.roundRepository = roundRepository;
         this.attemptRepository = attemptRepository;
@@ -50,30 +45,25 @@ public class CompleteMatchingRoundService {
     }
 
     @Transactional
-    public void completeIfExhausted(UUID rideId, UUID matchingRoundId, boolean moreNearbyCandidatesAvailable) {
+    public void completeIfExhausted(UUID rideId, UUID matchingRoundId,
+            boolean moreNearbyCandidatesAvailable, MatchingProcessingLease lease) {
+        if (!lease.roundId().equals(matchingRoundId) || !roundRepository.assertProcessingLease(lease)) {
+            throw new IllegalStateException("Matching processing lease expired or was fenced by another worker");
+        }
         MatchingRound round = roundRepository.findById(matchingRoundId).orElse(null);
-        if (round == null || !round.rideId().equals(rideId)
-                || round.status() != MatchingRoundStatus.OPEN) return;
-
+        if (round == null || !round.rideId().equals(rideId) || round.status() != MatchingRoundStatus.OPEN) return;
         Ride ride = rideRepository.findById(rideId).orElse(null);
         if (ride == null || ride.status() != RideStatus.MATCHING || ride.driverId() != null) return;
-
         if (attemptRepository.findPendingByRideId(rideId).isPresent()) return;
         List<RideOfferAttempt> attempts = attemptRepository.findByMatchingRoundIdOrderByCreatedAt(matchingRoundId);
         if (attempts.stream().anyMatch(a -> a.status() == RideOfferStatus.PENDING)) return;
-        // Never declare a radius exhausted while Redis reports additional candidates beyond
-        // the configured scan window. A later paginated discovery step must inspect those first.
         if (moreNearbyCandidatesAvailable) return;
 
         boolean allOfferedDriversRejected = !attempts.isEmpty() && attempts.stream().allMatch(a ->
                 a.status() == RideOfferStatus.DECLINED || a.status() == RideOfferStatus.EXPIRED);
-        MatchingStrategy nextStrategy = null;
-        if (allOfferedDriversRejected) {
-            nextStrategy = strategyPolicy.afterAllCandidatesRejected(round.strategy()).orElse(null);
-        } else {
-            nextStrategy = strategyPolicy.afterNoEligibleDrivers(round.strategy()).orElse(null);
-        }
-
+        MatchingStrategy nextStrategy = allOfferedDriversRejected
+                ? strategyPolicy.afterAllCandidatesRejected(round.strategy()).orElse(null)
+                : strategyPolicy.afterNoEligibleDrivers(round.strategy()).orElse(null);
         Instant now = clock.instant();
         roundRepository.save(round.exhaust(now, 0));
         if (nextStrategy != null) {
@@ -83,31 +73,24 @@ public class CompleteMatchingRoundService {
             publishRoundStarted(ride, nextRound, now);
             return;
         }
-
-        // No category switch is automatic. The passenger receives the allowed alternatives and
-        // must explicitly request a new category; the unmatched ride is closed as FAILED.
         rideRepository.save(ride.fail(now));
         String alternatives = strategyPolicy.suggestedAlternatives(ride.category()).stream()
                 .map(Enum::name).collect(Collectors.joining("\",\"", "\"", "\""));
         String payload = "{\"rideId\":\"" + rideId + "\",\"suggestedCategories\":[" + alternatives + "]}";
-        eventPublisher.publish(new IntegrationEvent(
-                UUID.randomUUID(), "RideMatchingExhausted", 1, "Ride", rideId,
-                now, payload, rideId, null));
+        eventPublisher.publish(new IntegrationEvent(UUID.randomUUID(), "RideMatchingExhausted", 1,
+                "Ride", rideId, now, payload, rideId, null));
     }
 
     private void publishRoundStarted(Ride ride, MatchingRound round, Instant now) {
         MatchingStrategy strategy = round.strategy();
-        String payload = "{"
-                + "\"rideId\":\"" + ride.id() + "\","
+        String payload = "{\"rideId\":\"" + ride.id() + "\","
                 + "\"matchingRoundId\":\"" + round.id() + "\","
                 + "\"roundNumber\":" + round.number() + ","
                 + "\"category\":\"" + strategy.category().name() + "\","
                 + "\"searchRadiusKm\":" + strategy.searchRadiusKm().toPlainString() + ","
                 + "\"platformCommissionPercent\":" + strategy.platformCommissionPercent().toPlainString() + ","
-                + "\"reason\":\"" + strategy.reason().name() + "\""
-                + "}";
-        eventPublisher.publish(new IntegrationEvent(
-                UUID.randomUUID(), "RideMatchingRoundStarted", 1,
+                + "\"reason\":\"" + strategy.reason().name() + "\"" + "}";
+        eventPublisher.publish(new IntegrationEvent(UUID.randomUUID(), "RideMatchingRoundStarted", 1,
                 "Ride", ride.id(), now, payload, ride.id(), null));
     }
 }
