@@ -7,19 +7,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import org.springframework.kafka.support.SendResult;
+import java.util.concurrent.TimeoutException;
 
 /** Polls and leases Outbox rows, then publishes them to Kafka with at-least-once semantics. */
 @Component
@@ -76,10 +77,18 @@ public class OutboxPublishingJob {
             }
         }
 
+        // One deadline applies to the whole concurrently-dispatched batch. Applying sendTimeout
+        // separately to each future could make a batch of N slow sends wait up to N * sendTimeout,
+        // outliving the lease and allowing another worker to reclaim messages still being processed.
+        long batchDeadlineNanos = System.nanoTime() + sendTimeout.toNanos();
         for (Map.Entry<OutboxMessage, CompletableFuture<SendResult<String, String>>> entry : sends.entrySet()) {
             OutboxMessage message = entry.getKey();
             try {
-                entry.getValue().get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+                long remainingNanos = batchDeadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0) {
+                    throw new TimeoutException("Outbox batch send deadline exceeded");
+                }
+                entry.getValue().get(remainingNanos, TimeUnit.NANOSECONDS);
                 boolean marked = repository.markPublished(message.eventId(), workerId, clock.instant());
                 if (!marked) log.warn("Outbox event {} was sent but its lease is no longer owned by this worker",
                         message.eventId());
