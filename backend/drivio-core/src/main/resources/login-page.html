@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Entrar | Drivio Driver</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #0F1B1E;
+      --ink-soft: #17272C;
+      --paper: #F1F3EF;
+      --surface: #FFFFFF;
+      --muted: #586A6E;
+      --line: #DCE1DA;
+      --signal: #FFB400;
+      --signal-pressed: #E8A300;
+      --route: #0E7C7B;
+      --danger: #C23B3B;
+      --danger-soft: #FBE4E1;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      padding: 32px 18px;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 15% 15%, rgba(14,124,123,.22), transparent 38%),
+        radial-gradient(ellipse at 88% 82%, rgba(255,180,0,.12), transparent 34%),
+        var(--ink);
+    }
+    .card {
+      width: min(100%, 440px);
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 28px;
+      background: var(--surface);
+      box-shadow: 0 28px 80px rgba(0,0,0,.28);
+    }
+    .brand-panel {
+      position: relative;
+      overflow: hidden;
+      padding: 28px 30px 26px;
+      color: #fff;
+      background: linear-gradient(135deg, var(--ink-soft), var(--ink));
+    }
+    .brand-panel::after {
+      content: "";
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      right: -92px;
+      bottom: -142px;
+      border: 1px solid rgba(255,180,0,.34);
+      border-radius: 50%;
+      box-shadow: 0 0 0 22px rgba(255,180,0,.035),
+                  0 0 0 46px rgba(255,180,0,.025);
+      pointer-events: none;
+    }
+    .brand {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .mark {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+      color: var(--ink);
+      background: var(--signal);
+      font-size: 29px;
+      line-height: 1;
+      font-weight: 850;
+      letter-spacing: -2px;
+    }
+    .wordmark {
+      color: #fff;
+      font-size: 27px;
+      line-height: 1;
+      font-weight: 800;
+      letter-spacing: -1.4px;
+    }
+    .role {
+      margin-left: auto;
+      padding: 7px 10px;
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 999px;
+      color: #C7D3D4;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: 1.5px;
+    }
+    .content { padding: 30px; }
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--route);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(27px, 7vw, 32px);
+      line-height: 1.14;
+      letter-spacing: -1.25px;
+    }
+    .intro {
+      margin: 11px 0 26px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .feedback {
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      color: var(--danger);
+      background: var(--danger-soft);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .feedback.success {
+      color: #12805C;
+      background: #D8F0E6;
+    }
+    .field { margin-top: 17px; }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    input {
+      width: 100%;
+      min-height: 52px;
+      padding: 0 15px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      outline: none;
+      color: var(--ink);
+      background: #fff;
+      font: inherit;
+      font-size: 15px;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    input::placeholder { color: #8A9799; }
+    input:focus {
+      border-color: var(--route);
+      box-shadow: 0 0 0 4px rgba(14,124,123,.12);
+    }
+    button {
+      width: 100%;
+      min-height: 54px;
+      margin-top: 25px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 14px;
+      color: var(--ink);
+      background: var(--signal);
+      font: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background .15s ease, transform .15s ease;
+    }
+    button:hover { background: var(--signal-pressed); }
+    button:active { transform: scale(.99); }
+    button:focus-visible {
+      outline: 3px solid var(--route);
+      outline-offset: 3px;
+    }
+    .security {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-top: 22px;
+      padding: 13px;
+      border-radius: 13px;
+      color: var(--muted);
+      background: var(--paper);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .shield {
+      flex: 0 0 22px;
+      color: var(--route);
+      font-size: 17px;
+      line-height: 1.2;
+    }
+    footer {
+      padding: 0 30px 25px;
+      color: #8A9799;
+      text-align: center;
+      font-size: 11px;
+    }
+    @media (max-width: 420px) {
+      body { padding: 18px 12px; }
+      .brand-panel { padding: 24px 23px; }
+      .content { padding: 25px 23px; }
+      footer { padding: 0 23px 22px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header class="brand-panel">
+      <div class="brand" aria-label="Drivio Driver">
+        <span class="mark" aria-hidden="true">d</span>
+        <span class="wordmark">drivio</span>
+        <span class="role">DRIVER</span>
+      </div>
+    </header>
+
+    <section class="content">
+      <p class="eyebrow">Área do motorista</p>
+      <h1>Bem-vindo de volta.</h1>
+      <p class="intro">
+        Entre na sua conta para acompanhar seu cadastro e continuar
+        sua jornada com o Drivio.
+      </p>
+
+      {{FEEDBACK}}
+
+      <form method="post" action="/login">
+        <input type="hidden" name="{{CSRF_PARAMETER}}" value="{{CSRF_TOKEN}}">
+
+        <div class="field">
+          <label for="username">E-mail</label>
+          <input
+            id="username"
+            name="username"
+            type="email"
+            autocomplete="username"
+            inputmode="email"
+            placeholder="voce@exemplo.com"
+            required
+            autofocus>
+        </div>
+
+        <div class="field">
+          <label for="password">Senha</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Digite sua senha"
+            required>
+        </div>
+
+        <button type="submit">Entrar na minha conta</button>
+      </form>
+
+      <div class="security">
+        <span class="shield" aria-hidden="true">◆</span>
+        <span>
+          Autenticação protegida pelo Drivio. Sua senha é enviada
+          diretamente ao servidor de autenticação, sem passar pelo
+          aplicativo móvel.
+        </span>
+      </div>
+    </section>
+
+    <footer>Drivio Ride · Acesso seguro</footer>
+  </main>
+</body>
+</html>

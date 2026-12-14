@@ -1,0 +1,47 @@
+package com.drivio.ride.infrastructure.persistence.jpa;
+
+import com.drivio.ride.domain.model.RideOfferStatus;
+import com.drivio.ride.infrastructure.persistence.jpa.entity.RideOfferAttemptJpaEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface RideOfferAttemptJpaRepository extends JpaRepository<RideOfferAttemptJpaEntity, UUID> {
+    Optional<RideOfferAttemptJpaEntity> findFirstByRideIdAndStatus(UUID rideId, RideOfferStatus status);
+    List<RideOfferAttemptJpaEntity> findByRideIdOrderByCreatedAtAsc(UUID rideId);
+    List<RideOfferAttemptJpaEntity> findByMatchingRoundIdOrderByCreatedAtAsc(UUID matchingRoundId);
+    boolean existsByMatchingRoundIdAndDriverId(UUID matchingRoundId, UUID driverId);
+
+    @Query(value = """
+            SELECT id
+              FROM ride_offer_attempts
+             WHERE status = 'PENDING'
+               AND delivered_at IS NOT NULL
+               AND expires_at <= :now
+             ORDER BY expires_at ASC
+             LIMIT :batchLimit
+            """, nativeQuery = true)
+    List<UUID> findDuePendingAttemptIds(@Param("now") java.time.Instant now,
+                                        @Param("batchLimit") int batchLimit);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE ride_offer_attempts
+               SET delivered_at = :deliveredAt,
+                   expires_at = :expiresAt
+             WHERE id = :attemptId
+               AND driver_id = :driverId
+               AND status = 'PENDING'
+               AND delivered_at IS NULL
+            """, nativeQuery = true)
+    int markDeliveredIfPendingAndUndelivered(
+            @Param("attemptId") UUID attemptId,
+            @Param("driverId") UUID driverId,
+            @Param("deliveredAt") java.time.Instant deliveredAt,
+            @Param("expiresAt") java.time.Instant expiresAt);
+}

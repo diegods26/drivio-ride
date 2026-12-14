@@ -1,4 +1,9 @@
+server:
+  shutdown: graceful
+
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: drivio-core
 
@@ -7,6 +12,30 @@ spring:
     username: ${POSTGRES_USER:drivio}
     password: ${POSTGRES_PASSWORD:drivio}
     driver-class-name: org.postgresql.Driver
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 10
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:drivio-local-only}
+      timeout: 2s
 
   flyway:
     enabled: true
@@ -20,7 +49,79 @@ spring:
       hibernate:
         format_sql: true
 
+drivio:
+  web:
+    allowed-origins: ${DRIVIO_WEB_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:5173,http://localhost:19006}
+  location:
+    websocket:
+      allowed-origins: ${DRIVIO_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4200}
+    maximum-age: ${DRIVIO_LOCATION_MAXIMUM_AGE:15s}
+    maximum-future-skew: ${DRIVIO_LOCATION_MAXIMUM_FUTURE_SKEW:5s}
+    cleanup-interval: ${DRIVIO_LOCATION_CLEANUP_INTERVAL:5000}
+  security:
+    issuer: ${DRIVIO_SECURITY_ISSUER:}
+    jwt:
+      private-key-location: ${DRIVIO_JWT_PRIVATE_KEY_LOCATION:}
+      public-key-location: ${DRIVIO_JWT_PUBLIC_KEY_LOCATION:}
+  oauth2:
+    clients:
+      passenger:
+        redirect-uri: ${DRIVIO_PASSENGER_REDIRECT_URI:drivio-passenger://oauth/callback}
+      driver:
+        redirect-uri: ${DRIVIO_DRIVER_REDIRECT_URI:drivio-driver://oauth/callback}
+
+  messaging:
+    outbox:
+      enabled: ${DRIVIO_OUTBOX_PUBLISHER_ENABLED:false}
+      topic: ${DRIVIO_EVENTS_TOPIC:drivio.domain-events}
+      poll-interval: ${DRIVIO_OUTBOX_POLL_INTERVAL:PT1S}
+      batch-size: ${DRIVIO_OUTBOX_BATCH_SIZE:50}
+      lease-duration: ${DRIVIO_OUTBOX_LEASE_DURATION:PT30S}
+      send-timeout: ${DRIVIO_OUTBOX_SEND_TIMEOUT:PT5S}
+      maximum-backoff: ${DRIVIO_OUTBOX_MAXIMUM_BACKOFF:PT5M}
+    ride-offers:
+      consumer-enabled: ${DRIVIO_RIDE_OFFER_CONSUMER_ENABLED:false}
+      consumer-group: ${DRIVIO_RIDE_OFFER_CONSUMER_GROUP:drivio-ride-offer-delivery}
+      retry-enabled: ${DRIVIO_RIDE_OFFER_RETRY_ENABLED:false}
+      retry-poll-interval: ${DRIVIO_RIDE_OFFER_RETRY_POLL_INTERVAL:PT1S}
+      expiration-enabled: ${DRIVIO_RIDE_OFFER_EXPIRATION_ENABLED:false}
+      expiration-poll-interval: ${DRIVIO_RIDE_OFFER_EXPIRATION_POLL_INTERVAL:PT1S}
+    matching:
+      consumer-enabled: ${DRIVIO_RIDE_MATCHING_CONSUMER_ENABLED:false}
+      consumer-group: ${DRIVIO_RIDE_MATCHING_CONSUMER_GROUP:drivio-ride-matching}
+      recovery-enabled: ${DRIVIO_RIDE_MATCHING_RECOVERY_ENABLED:false}
+      recovery-poll-interval: ${DRIVIO_RIDE_MATCHING_RECOVERY_POLL_INTERVAL:PT3S}
+    notifications:
+      consumer-enabled: ${DRIVIO_PASSENGER_NOTIFICATION_CONSUMER_ENABLED:false}
+      consumer-group: ${DRIVIO_PASSENGER_NOTIFICATION_CONSUMER_GROUP:drivio-passenger-notifications}
+
+  routing:
+    osrm:
+      base-url: ${DRIVIO_OSRM_BASE_URL:http://localhost:5000}
+      connect-timeout: ${DRIVIO_OSRM_CONNECT_TIMEOUT:2s}
+      read-timeout: ${DRIVIO_OSRM_READ_TIMEOUT:3s}
+
+matching:
+  discovery:
+    scan-limit: ${DRIVIO_MATCHING_DISCOVERY_SCAN_LIMIT:100}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
 logging:
   level:
-    org.flywaydb: DEBUG
-    org.springframework.boot.autoconfigure.flyway: DEBUG
+    org.flywaydb: INFO
+    org.springframework.boot.autoconfigure.flyway: INFO
