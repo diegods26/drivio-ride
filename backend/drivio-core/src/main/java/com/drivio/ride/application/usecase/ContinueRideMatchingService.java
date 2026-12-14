@@ -1,59 +1,60 @@
 package com.drivio.ride.application.usecase;
 
+import com.drivio.ride.application.dto.MatchingProcessingLease;
 import com.drivio.ride.application.dto.PrepareRideOfferResult;
 import com.drivio.ride.application.port.in.ContinueRideMatchingUseCase;
 import com.drivio.ride.application.port.in.PrepareNextRideOfferUseCase;
-import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.port.out.MatchingRoundRepository;
+import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.domain.model.MatchingRoundStatus;
 import org.springframework.stereotype.Service;
 
-import java.util.UUID;
-import java.time.Clock;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
 
-/** Performs discovery and routing outside a database transaction, then delegates finalization. */
+/** Performs Redis/OSRM work outside database transactions under a fenced lease. */
 @Service
 public class ContinueRideMatchingService implements ContinueRideMatchingUseCase {
+    private static final Duration PROCESSING_LEASE = Duration.ofMinutes(2);
 
     private final RideOfferAttemptRepository attemptRepository;
     private final PrepareNextRideOfferUseCase prepareNextOffer;
     private final CompleteMatchingRoundService completeRound;
     private final MatchingRoundRepository roundRepository;
-    private final Clock clock;
-    private static final Duration PROCESSING_LEASE = Duration.ofMinutes(2);
 
     public ContinueRideMatchingService(
             RideOfferAttemptRepository attemptRepository,
             PrepareNextRideOfferUseCase prepareNextOffer,
             CompleteMatchingRoundService completeRound,
-            MatchingRoundRepository roundRepository,
-            Clock clock
-    ) {
+            MatchingRoundRepository roundRepository) {
         this.attemptRepository = attemptRepository;
         this.prepareNextOffer = prepareNextOffer;
         this.completeRound = completeRound;
         this.roundRepository = roundRepository;
-        this.clock = clock;
     }
 
     @Override
     public void continueMatching(UUID rideId, UUID matchingRoundId) {
-        UUID leaseOwner = UUID.randomUUID();
-        var now = clock.instant();
-        if (!roundRepository.tryAcquireProcessingLease(matchingRoundId, leaseOwner,
-                now, now.plus(PROCESSING_LEASE))) return;
+        Optional<MatchingProcessingLease> acquired = roundRepository.tryAcquireProcessingLease(
+                matchingRoundId, UUID.randomUUID(), PROCESSING_LEASE);
+        if (acquired.isEmpty()) return;
+
+        MatchingProcessingLease lease = acquired.get();
         try {
             boolean open = roundRepository.findById(matchingRoundId)
                     .filter(round -> round.rideId().equals(rideId))
                     .filter(round -> round.status() == MatchingRoundStatus.OPEN)
                     .isPresent();
             if (!open || attemptRepository.findPendingByRideId(rideId).isPresent()) return;
-            PrepareRideOfferResult result = prepareNextOffer.prepareNext(rideId, matchingRoundId);
+
+            PrepareRideOfferResult result = prepareNextOffer.prepareNext(rideId, matchingRoundId, lease);
             if (result.offerAttemptId().isPresent()) return;
-            completeRound.completeIfExhausted(rideId, matchingRoundId, result.moreNearbyCandidatesAvailable());
+            completeRound.completeIfExhausted(rideId, matchingRoundId,
+                    result.moreNearbyCandidatesAvailable(), lease);
         } finally {
-            roundRepository.releaseProcessingLease(matchingRoundId, leaseOwner);
+            // A failed/expired lease is deliberately not released by a stale owner.
+            roundRepository.releaseProcessingLease(lease);
         }
     }
 }
