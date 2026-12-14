@@ -1,0 +1,6 @@
+ALTER TABLE rides
+    ADD COLUMN category VARCHAR(20) NOT NULL DEFAULT 'STANDARD';
+
+ALTER TABLE rides
+    ADD CONSTRAINT ck_rides_category
+    CHECK (category IN ('STANDARD', 'COMFORT', 'PREMIUM'));

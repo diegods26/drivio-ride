@@ -1,0 +1,12 @@
+drivio:
+  security:
+    issuer: ${DRIVIO_SECURITY_ISSUER}
+    jwt:
+      private-key-location: ${DRIVIO_JWT_PRIVATE_KEY_LOCATION}
+      public-key-location: ${DRIVIO_JWT_PUBLIC_KEY_LOCATION}
+  oauth2:
+    clients:
+      passenger:
+        redirect-uri: ${DRIVIO_PASSENGER_REDIRECT_URI}
+      driver:
+        redirect-uri: ${DRIVIO_DRIVER_REDIRECT_URI}

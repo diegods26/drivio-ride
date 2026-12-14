@@ -1,5 +1,7 @@
 package com.drivio.driver.infrastructure.web;
 
+import com.drivio.bootstrap.security.ApiAccessDeniedHandler;
+import com.drivio.bootstrap.security.ApiAuthenticationEntryPoint;
 import com.drivio.bootstrap.security.SecurityConfig;
 import com.drivio.driver.application.dto.DriverProfileView;
 import com.drivio.driver.application.dto.DriverVehicleView;
@@ -33,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest({DriverOnboardingController.class, AdminDriverController.class})
-@Import({SecurityConfig.class, DriverExceptionHandler.class})
+@Import({SecurityConfig.class, DriverExceptionHandler.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class})
 class DriverOnboardingControllerTest {
 
     @Autowired

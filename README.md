@@ -18,13 +18,16 @@ Start PostgreSQL from the backend project directory:
 
 ```powershell
 cd backend/drivio-core
-docker compose up -d postgres
+docker compose up -d postgres redis
 ./mvnw.cmd test
 ```
 
-The Compose credentials are for local development only. Do not reuse them in
-shared, staging, or production environments. Application secrets must be
-injected through the deployment environment or a secret manager.
+The Compose credentials are for local development only. Set a strong
+`REDIS_PASSWORD` outside a personal workstation; do not reuse development
+credentials in staging or production. Inject application secrets through the
+deployment environment or a secret manager. Redis must be available for the
+driver location endpoints; PostgreSQL-backed features do not use Redis as their
+source of truth.
 
 ## Delivery
 
