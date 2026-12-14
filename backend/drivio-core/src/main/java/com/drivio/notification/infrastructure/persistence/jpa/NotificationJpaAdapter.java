@@ -35,6 +35,13 @@ public class NotificationJpaAdapter implements NotificationRepository {
         return notification;
     }
 
+    @Override
+    public boolean saveIfAbsent(Notification notification) {
+        return repository.insertIfAbsent(notification.id(), notification.recipientId(),
+                notification.type().name(), notification.title(), notification.body(),
+                notification.rideId(), notification.status().name(), notification.createdAt()) == 1;
+    }
+
     private Notification restore(NotificationJpaEntity entity) {
         return new Notification(entity.getId(), entity.getRecipientId(), entity.getNotificationType(),
                 entity.getTitle(), entity.getBody(), entity.getRideId(), entity.getStatus(),

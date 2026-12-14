@@ -1,6 +1,7 @@
 package com.drivio.ride.infrastructure.persistence.jpa.entity;
 
 import com.drivio.ride.domain.model.RideStatus;
+import com.drivio.ride.domain.model.RideCategory;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -30,6 +31,10 @@ public class RideJpaEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private RideStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "category", nullable = false, length = 20)
+    private RideCategory category;
 
     @Column(name = "origin_latitude", nullable = false)
     private double originLatitude;
@@ -67,6 +72,15 @@ public class RideJpaEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "driver_arrived_at")
+    private Instant driverArrivedAt;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -79,6 +93,7 @@ public class RideJpaEntity {
             UUID passengerId,
             UUID driverId,
             RideStatus status,
+            RideCategory category,
             double originLatitude,
             double originLongitude,
             double destinationLatitude,
@@ -91,12 +106,16 @@ public class RideJpaEntity {
             String cancellationReason,
             Instant createdAt,
             Instant updatedAt,
+            Instant driverArrivedAt,
+            Instant startedAt,
+            Instant completedAt,
             long version
     ) {
         this.id = id;
         this.passengerId = passengerId;
         this.driverId = driverId;
         this.status = status;
+        this.category = category;
         this.originLatitude = originLatitude;
         this.originLongitude = originLongitude;
         this.destinationLatitude = destinationLatitude;
@@ -109,6 +128,9 @@ public class RideJpaEntity {
         this.cancellationReason = cancellationReason;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.driverArrivedAt = driverArrivedAt;
+        this.startedAt = startedAt;
+        this.completedAt = completedAt;
         this.version = version;
     }
 
@@ -116,6 +138,7 @@ public class RideJpaEntity {
     public UUID getPassengerId() { return passengerId; }
     public UUID getDriverId() { return driverId; }
     public RideStatus getStatus() { return status; }
+    public RideCategory getCategory() { return category; }
     public double getOriginLatitude() { return originLatitude; }
     public double getOriginLongitude() { return originLongitude; }
     public double getDestinationLatitude() { return destinationLatitude; }
@@ -128,5 +151,8 @@ public class RideJpaEntity {
     public String getCancellationReason() { return cancellationReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getDriverArrivedAt() { return driverArrivedAt; }
+    public Instant getStartedAt() { return startedAt; }
+    public Instant getCompletedAt() { return completedAt; }
     public long getVersion() { return version; }
 }

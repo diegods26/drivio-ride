@@ -1,9 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
-import { create } from 'zustand';
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+import { create } from "zustand";
 
-const ACCESS_TOKEN_KEY = 'drivio.access-token';
-const EXPIRES_AT_KEY = 'drivio.expires-at';
+const ACCESS_TOKEN_KEY = "drivio.access-token";
+const EXPIRES_AT_KEY = "drivio.expires-at";
 
 interface AuthState {
   accessToken: string | null;
@@ -22,7 +22,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
 
   hydrate: async () => {
-    if (Platform.OS === 'web') {
+    if (Platform.OS === "web") {
       set({ isHydrated: true });
       return;
     }
@@ -34,7 +34,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (!accessToken || (expiresAt !== null && Date.now() >= expiresAt)) {
       await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
       await SecureStore.deleteItemAsync(EXPIRES_AT_KEY);
-      set({ accessToken: null, expiresAt: null, isHydrated: true, isAuthenticated: false });
+      set({
+        accessToken: null,
+        expiresAt: null,
+        isHydrated: true,
+        isAuthenticated: false,
+      });
       return;
     }
 
@@ -44,7 +49,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setSession: async (accessToken, expiresIn) => {
     const expiresAt = expiresIn ? Date.now() + expiresIn * 1000 : null;
 
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== "web") {
       await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
       if (expiresAt !== null) {
         await SecureStore.setItemAsync(EXPIRES_AT_KEY, String(expiresAt));
@@ -55,10 +60,15 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   clearSession: async () => {
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== "web") {
       await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
       await SecureStore.deleteItemAsync(EXPIRES_AT_KEY);
     }
-    set({ accessToken: null, expiresAt: null, isHydrated: true, isAuthenticated: false });
+    set({
+      accessToken: null,
+      expiresAt: null,
+      isHydrated: true,
+      isAuthenticated: false,
+    });
   },
 }));

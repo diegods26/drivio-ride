@@ -14,6 +14,7 @@ import com.drivio.ride.domain.valueobject.Money;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,23 +24,34 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
     private final CurrentRideActorProvider actorProvider;
     private final RideRepository rideRepository;
     private final RideMatchingStore matchingStore;
+    private final Clock clock;
 
     public ManageRideLifecycleService(
             CurrentRideActorProvider actorProvider,
             RideRepository rideRepository
     ) {
-        this(actorProvider, rideRepository, null);
+        this(actorProvider, rideRepository, null, Clock.systemUTC());
+    }
+
+    public ManageRideLifecycleService(
+            CurrentRideActorProvider actorProvider,
+            RideRepository rideRepository,
+            RideMatchingStore matchingStore
+    ) {
+        this(actorProvider, rideRepository, matchingStore, Clock.systemUTC());
     }
 
     @Autowired
     public ManageRideLifecycleService(
             CurrentRideActorProvider actorProvider,
             RideRepository rideRepository,
-            RideMatchingStore matchingStore
+            RideMatchingStore matchingStore,
+            Clock clock
     ) {
         this.actorProvider = actorProvider;
         this.rideRepository = rideRepository;
         this.matchingStore = matchingStore;
+        this.clock = clock;
     }
 
     @Override
@@ -73,7 +85,7 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
         if (matchingStore != null && !matchingStore.hasOffer(rideId, actor.id())) {
             throw new IllegalStateException("Ride offer expired or does not belong to this driver");
         }
-        Ride accepted = rideRepository.save(ride.accept(actor.id()));
+        Ride accepted = rideRepository.save(ride.accept(actor.id(), clock.instant()));
         if (matchingStore != null) {
             matchingStore.revokeOffer(rideId, actor.id());
         }
@@ -84,14 +96,14 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
     @Transactional
     public RideView markDriverArrived(UUID rideId) {
         UUID driverId = requireDriver().id();
-        return toView(rideRepository.save(getRide(rideId).markDriverArrived(driverId)));
+        return toView(rideRepository.save(getRide(rideId).markDriverArrived(driverId, clock.instant())));
     }
 
     @Override
     @Transactional
     public RideView startRide(UUID rideId) {
         UUID driverId = requireDriver().id();
-        return toView(rideRepository.save(getRide(rideId).start(driverId)));
+        return toView(rideRepository.save(getRide(rideId).start(driverId, clock.instant())));
     }
 
     @Override
@@ -100,7 +112,7 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
         UUID driverId = requireDriver().id();
         Ride ride = getRide(rideId);
         Money finalFare = new Money(command.finalFare(), ride.fareEstimate().fare().currency());
-        return toView(rideRepository.save(ride.complete(driverId, finalFare)));
+        return toView(rideRepository.save(ride.complete(driverId, finalFare, clock.instant())));
     }
 
     private CurrentRideActor requireDriver() {
@@ -129,7 +141,11 @@ public class ManageRideLifecycleService implements ManageRideLifecycleUseCase {
                 ride.fareEstimate(),
                 ride.actualFare(),
                 ride.createdAt(),
-                ride.updatedAt()
+                ride.updatedAt(),
+                ride.driverArrivedAt(),
+                ride.startedAt(),
+                ride.completedAt(),
+                ride.category()
         );
     }
 }

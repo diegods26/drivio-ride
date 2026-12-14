@@ -3,13 +3,27 @@ services:
     image: redis:7-alpine
     container_name: drivio-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-drivio-local-only}"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD:-drivio-local-only}",
+      ]
     ports:
       - "6379:6379"
     volumes:
       - drivio-redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-drivio-local-only}", "ping"]
+      test:
+        [
+          "CMD",
+          "redis-cli",
+          "-a",
+          "${REDIS_PASSWORD:-drivio-local-only}",
+          "ping",
+        ]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -31,7 +45,11 @@ services:
     volumes:
       - drivio-postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-drivio} -d $${POSTGRES_DB:-drivio}"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER:-drivio} -d $${POSTGRES_DB:-drivio}",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -5,6 +5,7 @@ import com.drivio.ride.application.dto.CurrentRideActor;
 import com.drivio.ride.application.dto.RequestRideCommand;
 import com.drivio.ride.application.dto.RideView;
 import com.drivio.ride.application.port.in.ManageRidesUseCase;
+import com.drivio.ride.application.port.in.StartRideMatchingUseCase;
 import com.drivio.ride.application.port.out.CurrentRideActorProvider;
 import com.drivio.ride.application.port.out.RideRepository;
 import com.drivio.ride.domain.model.Ride;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,14 +27,24 @@ public class ManageRidesService implements ManageRidesUseCase {
     private final CurrentRideActorProvider currentRideActorProvider;
     private final RideRepository rideRepository;
     private final FareCalculator fareCalculator;
-    private final MatchRideService matchRideService;
+    private final StartRideMatchingUseCase startRideMatchingUseCase;
+    private final Clock clock;
 
     public ManageRidesService(
             CurrentRideActorProvider currentRideActorProvider,
             RideRepository rideRepository,
             FareCalculator fareCalculator
     ) {
-        this(currentRideActorProvider, rideRepository, fareCalculator, null);
+        this(currentRideActorProvider, rideRepository, fareCalculator, null, Clock.systemUTC());
+    }
+
+    public ManageRidesService(
+            CurrentRideActorProvider currentRideActorProvider,
+            RideRepository rideRepository,
+            FareCalculator fareCalculator,
+            StartRideMatchingUseCase startRideMatchingUseCase
+    ) {
+        this(currentRideActorProvider, rideRepository, fareCalculator, startRideMatchingUseCase, Clock.systemUTC());
     }
 
     @Autowired
@@ -40,12 +52,14 @@ public class ManageRidesService implements ManageRidesUseCase {
             CurrentRideActorProvider currentRideActorProvider,
             RideRepository rideRepository,
             FareCalculator fareCalculator,
-            MatchRideService matchRideService
+            StartRideMatchingUseCase startRideMatchingUseCase,
+            Clock clock
     ) {
         this.currentRideActorProvider = currentRideActorProvider;
         this.rideRepository = rideRepository;
         this.fareCalculator = fareCalculator;
-        this.matchRideService = matchRideService;
+        this.startRideMatchingUseCase = startRideMatchingUseCase;
+        this.clock = clock;
     }
 
     @Override
@@ -59,9 +73,10 @@ public class ManageRidesService implements ManageRidesUseCase {
                 new Coordinate(command.originLatitude(), command.originLongitude()),
                 new Coordinate(command.destinationLatitude(), command.destinationLongitude())
         );
-        Ride ride = Ride.request(actor.id(), route, fareCalculator.estimate(route));
+        Ride ride = Ride.request(actor.id(), command.category(), route,
+                fareCalculator.estimate(route, command.category()), clock.instant());
         Ride saved = rideRepository.save(ride);
-        return toView(matchRideService == null ? saved : matchRideService.match(saved));
+        return toView(startRideMatchingUseCase == null ? saved : startRideMatchingUseCase.startMatching(saved));
     }
 
     @Override
@@ -92,8 +107,8 @@ public class ManageRidesService implements ManageRidesUseCase {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new IllegalArgumentException("Ride not found"));
         Ride cancelled = switch (actor.type()) {
-            case PASSENGER -> ride.cancelByPassenger(actor.id(), command.reason());
-            case DRIVER -> ride.cancelByDriver(actor.id(), command.reason());
+            case PASSENGER -> ride.cancelByPassenger(actor.id(), command.reason(), clock.instant());
+            case DRIVER -> ride.cancelByDriver(actor.id(), command.reason(), clock.instant());
             case ADMIN -> throw new SecurityException("Administrator cannot cancel a ride as a participant");
         };
         return toView(rideRepository.save(cancelled));
@@ -130,7 +145,11 @@ public class ManageRidesService implements ManageRidesUseCase {
                 ride.fareEstimate(),
                 ride.actualFare(),
                 ride.createdAt(),
-                ride.updatedAt()
+                ride.updatedAt(),
+                ride.driverArrivedAt(),
+                ride.startedAt(),
+                ride.completedAt(),
+                ride.category()
         );
     }
 }

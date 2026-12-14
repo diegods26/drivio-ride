@@ -9,6 +9,7 @@ import com.drivio.ride.application.usecase.ManageRidesService;
 import com.drivio.ride.domain.model.Ride;
 import com.drivio.ride.domain.model.RideActorType;
 import com.drivio.ride.domain.model.RideStatus;
+import com.drivio.ride.domain.model.RideCategory;
 import com.drivio.ride.domain.service.FareCalculator;
 import com.drivio.ride.domain.valueobject.FareEstimate;
 import com.drivio.ride.domain.valueobject.Money;
@@ -58,6 +59,19 @@ class ManageRidesServiceTest {
         assertThat(result.status()).isEqualTo(RideStatus.REQUESTED);
         assertThat(result.fareEstimate()).isNotNull();
         verify(rideRepository).save(any(Ride.class));
+    }
+
+    @Test
+    void shouldPersistSelectedCategoryAndCalculateFareUsingItsServerOwnedRate() {
+        service.requestRide(new RequestRideCommand(
+                -23.5505, -46.6333, -23.5610, -46.6550, RideCategory.PREMIUM
+        ));
+
+        verify(rideRepository).save(argThat(ride ->
+                ride.category() == RideCategory.PREMIUM
+                        && ride.fareEstimate().method().equals("CATEGORY_PRICE_STRAIGHT_LINE_FACTOR")
+                        && ride.fareEstimate().fare().amount().signum() > 0
+        ));
     }
 
     @Test

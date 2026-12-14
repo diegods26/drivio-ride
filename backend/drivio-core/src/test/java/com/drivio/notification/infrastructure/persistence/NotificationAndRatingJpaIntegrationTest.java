@@ -57,6 +57,19 @@ class NotificationAndRatingJpaIntegrationTest {
     }
 
     @Test
+    void shouldPersistIntegrationNotificationOnlyOnceForDuplicateEventDelivery() {
+        UUID passengerId = createUser(Role.PASSENGER);
+        UUID eventId = UUID.randomUUID();
+        Notification notification = Notification.create(eventId, passengerId,
+                NotificationType.RIDE_MATCHING_EXHAUSTED, "Nenhum motorista disponível",
+                "Tente novamente mais tarde.", null, Instant.parse("2026-12-13T12:00:00Z"));
+
+        assertThat(notificationRepository.saveIfAbsent(notification)).isTrue();
+        assertThat(notificationRepository.saveIfAbsent(notification)).isFalse();
+        assertThat(notificationRepository.findByRecipientId(passengerId)).hasSize(1);
+    }
+
+    @Test
     void shouldRejectDuplicateRatingByRideAndAuthor() {
         UUID passengerId = createUser(Role.PASSENGER);
         UUID driverId = createUser(Role.DRIVER);

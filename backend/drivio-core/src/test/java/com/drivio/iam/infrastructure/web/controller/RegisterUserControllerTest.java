@@ -1,5 +1,7 @@
 package com.drivio.iam.infrastructure.web.controller;
 
+import com.drivio.bootstrap.security.ApiAccessDeniedHandler;
+import com.drivio.bootstrap.security.ApiAuthenticationEntryPoint;
 import com.drivio.bootstrap.security.SecurityConfig;
 import com.drivio.iam.application.dto.RegisterUserCommand;
 import com.drivio.iam.application.dto.RegisterUserResponse;
@@ -26,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(RegisterUserController.class)
-@Import({SecurityConfig.class, RegisterDriverController.class})
+@Import({SecurityConfig.class, RegisterDriverController.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class})
 public class RegisterUserControllerTest {
 
     @Autowired

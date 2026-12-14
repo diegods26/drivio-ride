@@ -74,6 +74,7 @@ public class RideJpaAdapter implements RideRepository {
                 ride.passengerId(),
                 ride.driverId(),
                 ride.status(),
+                ride.category(),
                 ride.route().origin().latitude(),
                 ride.route().origin().longitude(),
                 ride.route().destination().latitude(),
@@ -86,6 +87,9 @@ public class RideJpaAdapter implements RideRepository {
                 ride.cancellationReason(),
                 ride.createdAt(),
                 ride.updatedAt(),
+                ride.driverArrivedAt(),
+                ride.startedAt(),
+                ride.completedAt(),
                 ride.version()
         );
     }
@@ -112,12 +116,16 @@ public class RideJpaAdapter implements RideRepository {
                 entity.getPassengerId(),
                 entity.getDriverId(),
                 entity.getStatus(),
+                entity.getCategory(),
                 route,
                 fareEstimate,
                 actualFare,
                 entity.getCancellationReason(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
+                entity.getDriverArrivedAt(),
+                entity.getStartedAt(),
+                entity.getCompletedAt(),
                 entity.getVersion()
         );
     }

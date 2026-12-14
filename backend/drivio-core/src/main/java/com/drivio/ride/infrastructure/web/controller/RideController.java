@@ -53,7 +53,8 @@ public class RideController {
                 request.originLatitude(),
                 request.originLongitude(),
                 request.destinationLatitude(),
-                request.destinationLongitude()
+                request.destinationLongitude(),
+                request.category()
         ));
         return ResponseEntity.status(HttpStatus.CREATED).body(ride);
     }

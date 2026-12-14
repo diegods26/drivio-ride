@@ -14,18 +14,18 @@ public class RedisRideMatchingStore implements RideMatchingStore {
 
     static final String GEO_INDEX_KEY = "drivio:location:{drivers}:geo";
     private static final Duration OFFER_TTL = Duration.ofSeconds(30);
-    private static final String FIND_NEARBY_SCRIPT = """
-            return redis.call('GEORADIUS', KEYS[1], ARGV[1], ARGV[2], ARGV[3], 'km', 'ASC', 'COUNT', ARGV[4])
+    private static final String FIND_ALL_NEARBY_SCRIPT = """
+            return redis.call('GEORADIUS', KEYS[1], ARGV[1], ARGV[2], ARGV[3], 'km', 'ASC')
             """;
 
     private final StringRedisTemplate redisTemplate;
-    private final DefaultRedisScript<List> findNearbyScript;
+    private final DefaultRedisScript<List> findAllNearbyScript;
     private final DefaultRedisScript<Boolean> createOfferScript;
     private final DefaultRedisScript<Long> revokeOfferScript;
 
     public RedisRideMatchingStore(StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
-        this.findNearbyScript = new DefaultRedisScript<>(FIND_NEARBY_SCRIPT, List.class);
+        this.findAllNearbyScript = new DefaultRedisScript<>(FIND_ALL_NEARBY_SCRIPT, List.class);
         this.createOfferScript = new DefaultRedisScript<>("""
                 if redis.call('EXISTS', KEYS[1]) == 1 or redis.call('EXISTS', KEYS[2]) == 1 then
                     return 0
@@ -47,22 +47,20 @@ public class RedisRideMatchingStore implements RideMatchingStore {
     }
 
     @Override
-    public List<UUID> findNearbyDriverIds(double latitude, double longitude, double radiusKm, int limit) {
+    public List<UUID> findNearbyDriverIdsWithinRadius(double latitude, double longitude, double radiusKm) {
+        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || !Double.isFinite(radiusKm) || radiusKm <= 0) {
+            throw new IllegalArgumentException("Invalid GEO search coordinates or radius");
+        }
         List<?> members = redisTemplate.execute(
-                findNearbyScript,
+                findAllNearbyScript,
                 List.of(GEO_INDEX_KEY),
                 Double.toString(longitude),
                 Double.toString(latitude),
-                Double.toString(radiusKm),
-                Integer.toString(limit)
+                Double.toString(radiusKm)
         );
-        if (members == null) {
-            return List.of();
-        }
-        return members.stream()
-                .map(Object::toString)
-                .map(UUID::fromString)
-                .toList();
+        if (members == null || members.isEmpty()) return List.of();
+        return members.stream().map(Object::toString).map(UUID::fromString).distinct().toList();
     }
 
     @Override

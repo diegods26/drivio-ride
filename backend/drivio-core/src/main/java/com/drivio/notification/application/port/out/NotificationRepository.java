@@ -10,4 +10,5 @@ public interface NotificationRepository {
     List<Notification> findByRecipientId(UUID recipientId);
     Optional<Notification> findById(UUID id);
     Notification save(Notification notification);
+    boolean saveIfAbsent(Notification notification);
 }

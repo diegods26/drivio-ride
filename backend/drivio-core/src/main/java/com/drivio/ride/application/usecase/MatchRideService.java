@@ -1,74 +1,103 @@
 package com.drivio.ride.application.usecase;
 
-import com.drivio.driver.application.port.out.DriverRepository;
-import com.drivio.driver.domain.model.DriverProfile;
-import com.drivio.ride.application.port.out.RideMatchingStore;
+import com.drivio.ride.application.port.in.StartRideMatchingUseCase;
+import com.drivio.ride.application.port.out.MatchingRoundRepository;
 import com.drivio.ride.application.port.out.RideRepository;
+import com.drivio.ride.domain.model.MatchingRound;
 import com.drivio.ride.domain.model.Ride;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.drivio.ride.domain.model.RideStatus;
+import com.drivio.ride.domain.service.MatchingStrategyPolicy;
+import com.drivio.ride.domain.valueobject.MatchingStrategy;
+import com.drivio.shared.application.port.out.IntegrationEventPublisher;
+import com.drivio.shared.domain.event.IntegrationEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDate;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
+/** Starts a durable matching round and records its asynchronous work in the transactional outbox. */
 @Service
-public class MatchRideService {
-
-    private static final double DEFAULT_RADIUS_KM = 5.0;
-    private static final int DEFAULT_LIMIT = 10;
+public class MatchRideService implements StartRideMatchingUseCase {
 
     private final RideRepository rideRepository;
-    private final DriverRepository driverRepository;
-    private final RideMatchingStore matchingStore;
+    private final MatchingRoundRepository matchingRoundRepository;
+    private final MatchingStrategyPolicy matchingStrategyPolicy;
+    private final IntegrationEventPublisher eventPublisher;
     private final Clock clock;
 
-    @Autowired
     public MatchRideService(
             RideRepository rideRepository,
-            DriverRepository driverRepository,
-            RideMatchingStore matchingStore
-    ) {
-        this(rideRepository, driverRepository, matchingStore, Clock.systemUTC());
-    }
-
-    MatchRideService(
-            RideRepository rideRepository,
-            DriverRepository driverRepository,
-            RideMatchingStore matchingStore,
+            MatchingRoundRepository matchingRoundRepository,
+            MatchingStrategyPolicy matchingStrategyPolicy,
+            IntegrationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.rideRepository = rideRepository;
-        this.driverRepository = driverRepository;
-        this.matchingStore = matchingStore;
+        this.matchingRoundRepository = matchingRoundRepository;
+        this.matchingStrategyPolicy = matchingStrategyPolicy;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
-    public Ride match(Ride requestedRide) {
-        Ride matchingRide = rideRepository.save(requestedRide.beginMatching());
-        for (UUID driverId : matchingStore.findNearbyDriverIds(
-                matchingRide.route().origin().latitude(),
-                matchingRide.route().origin().longitude(),
-                DEFAULT_RADIUS_KM,
-                DEFAULT_LIMIT
-        )) {
-            if (!isEligible(driverId)) {
-                continue;
-            }
-            if (matchingStore.createOffer(matchingRide.id(), driverId)) {
-                return rideRepository.save(matchingRide.offerTo(driverId));
-            }
+    /**
+     * Starts the first matching round. Candidate discovery and offer delivery are asynchronous
+     * consumers of RideMatchingRoundStarted; they are deliberately not performed in this transaction.
+     */
+    @Override
+    @Transactional
+    public Ride startMatching(Ride requestedRide) {
+        if (requestedRide.status() == RideStatus.REQUESTED) {
+            requestedRide = rideRepository.save(requestedRide.beginMatching(clock.instant()));
+        } else if (requestedRide.status() != RideStatus.MATCHING) {
+            throw new IllegalStateException("Only a requested or matching ride can start matching");
         }
-        return matchingRide;
+
+        if (matchingRoundRepository.findOpenByRideId(requestedRide.id()).isPresent()) {
+            return requestedRide;
+        }
+
+        List<MatchingRound> previousRounds = matchingRoundRepository
+                .findByRideIdOrderByNumber(requestedRide.id());
+        if (!previousRounds.isEmpty()) {
+            throw new IllegalStateException(
+                    "A ride with matching history must continue through the matching strategy workflow"
+            );
+        }
+
+        Instant now = clock.instant();
+        MatchingStrategy strategy = matchingStrategyPolicy.initialStrategy(requestedRide.category());
+        MatchingRound round = matchingRoundRepository.save(
+                MatchingRound.start(requestedRide.id(), 1, strategy, now)
+        );
+
+        eventPublisher.publish(new IntegrationEvent(
+                UUID.randomUUID(),
+                "RideMatchingRoundStarted",
+                1,
+                "Ride",
+                requestedRide.id(),
+                now,
+                toPayload(requestedRide.id(), round),
+                requestedRide.id(),
+                null
+        ));
+
+        return requestedRide;
     }
 
-    private boolean isEligible(UUID driverId) {
-        DriverProfile profile = driverRepository.findProfile(driverId).orElse(null);
-        if (profile == null || !profile.online()) {
-            return false;
-        }
-        boolean hasActiveVehicle = driverRepository.findVehicles(driverId).stream()
-                .anyMatch(vehicle -> vehicle.isActive() && vehicle.driverId().equals(driverId));
-        return profile.canGoOnline(hasActiveVehicle, LocalDate.now(clock));
+    private static String toPayload(UUID rideId, MatchingRound round) {
+        MatchingStrategy strategy = round.strategy();
+        return "{"
+                + "\"rideId\":\"" + rideId + "\","
+                + "\"matchingRoundId\":\"" + round.id() + "\","
+                + "\"roundNumber\":" + round.number() + ","
+                + "\"category\":\"" + strategy.category().name() + "\","
+                + "\"searchRadiusKm\":" + strategy.searchRadiusKm().toPlainString() + ","
+                + "\"platformCommissionPercent\":" + strategy.platformCommissionPercent().toPlainString() + ","
+                + "\"reason\":\"" + strategy.reason().name() + "\""
+                + "}";
     }
 }

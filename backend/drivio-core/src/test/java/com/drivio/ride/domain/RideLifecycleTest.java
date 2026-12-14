@@ -8,7 +8,7 @@ import com.drivio.ride.domain.valueobject.Money;
 import com.drivio.ride.domain.valueobject.RideRoute;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,6 +99,47 @@ class RideLifecycleTest {
 
         assertThatThrownBy(() -> ride.cancelByPassenger(UUID.randomUUID(), "reason"))
                 .isInstanceOf(SecurityException.class);
+    }
+
+    @Test
+    void shouldRecordArrivalStartAndCompletionInstantsFromBackendEvents() {
+        Instant requestedAt = Instant.parse("2026-12-04T10:00:00Z");
+        Instant matchingAt = Instant.parse("2026-12-04T10:01:00Z");
+        Instant offeredAt = Instant.parse("2026-12-04T10:02:00Z");
+        Instant acceptedAt = Instant.parse("2026-12-04T10:03:00Z");
+        Instant arrivedAt = Instant.parse("2026-12-04T10:10:00Z");
+        Instant startedAt = Instant.parse("2026-12-04T10:12:00Z");
+        Instant completedAt = Instant.parse("2026-12-04T10:42:00Z");
+        UUID passengerId = UUID.randomUUID();
+        UUID driverId = UUID.randomUUID();
+
+        Ride completed = Ride.request(passengerId, ROUTE, ESTIMATED_FARE, requestedAt)
+                .beginMatching(matchingAt)
+                .offerTo(driverId, offeredAt)
+                .accept(driverId, acceptedAt)
+                .markDriverArrived(driverId, arrivedAt)
+                .start(driverId, startedAt)
+                .complete(driverId, Money.brl("27.00"), completedAt);
+
+        assertThat(completed.driverArrivedAt()).isEqualTo(arrivedAt);
+        assertThat(completed.startedAt()).isEqualTo(startedAt);
+        assertThat(completed.completedAt()).isEqualTo(completedAt);
+        assertThat(completed.updatedAt()).isEqualTo(completedAt);
+    }
+
+    @Test
+    void shouldRejectLifecycleTimestampsThatMoveBackwards() {
+        Instant requestedAt = Instant.parse("2026-12-04T10:00:00Z");
+        UUID driverId = UUID.randomUUID();
+        Ride arrived = Ride.request(UUID.randomUUID(), ROUTE, ESTIMATED_FARE, requestedAt)
+                .beginMatching(requestedAt.plusSeconds(1))
+                .offerTo(driverId, requestedAt.plusSeconds(2))
+                .accept(driverId, requestedAt.plusSeconds(3))
+                .markDriverArrived(driverId, requestedAt.plusSeconds(10));
+
+        assertThatThrownBy(() -> arrived.start(driverId, requestedAt.plusSeconds(9)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("before driver arrival");
     }
 
     @Test

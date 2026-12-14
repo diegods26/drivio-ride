@@ -1,5 +1,7 @@
 package com.drivio.passenger.infrastructure.web;
 
+import com.drivio.bootstrap.security.ApiAccessDeniedHandler;
+import com.drivio.bootstrap.security.ApiAuthenticationEntryPoint;
 import com.drivio.bootstrap.security.SecurityConfig;
 import com.drivio.passenger.application.dto.PassengerProfileView;
 import com.drivio.passenger.application.port.in.ManagePassengerProfileUseCase;
@@ -27,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PassengerProfileController.class)
-@Import({SecurityConfig.class, PassengerExceptionHandler.class})
+@Import({SecurityConfig.class, PassengerExceptionHandler.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class})
 class PassengerProfileControllerTest {
 
     @Autowired

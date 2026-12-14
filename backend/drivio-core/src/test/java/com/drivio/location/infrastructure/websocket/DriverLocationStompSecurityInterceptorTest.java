@@ -2,6 +2,8 @@ package com.drivio.location.infrastructure.websocket;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.drivio.location.application.port.out.CurrentOnlineDriverProvider;
+import com.drivio.location.domain.exception.DriverLocationAccessDeniedException;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.support.MessageBuilder;
@@ -18,19 +20,24 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class DriverLocationStompSecurityInterceptorTest {
 
     private JwtDecoder jwtDecoder;
+    private CurrentOnlineDriverProvider currentOnlineDriverProvider;
     private DriverLocationStompSecurityInterceptor interceptor;
     private MessageChannel channel;
 
     @BeforeEach
     void setUp() {
         jwtDecoder = mock(JwtDecoder.class);
-        interceptor = new DriverLocationStompSecurityInterceptor(jwtDecoder);
+        currentOnlineDriverProvider = mock(CurrentOnlineDriverProvider.class);
+        when(currentOnlineDriverProvider.requireCurrentOnlineDriver("driver@example.com"))
+                .thenReturn(java.util.UUID.randomUUID());
+        interceptor = new DriverLocationStompSecurityInterceptor(jwtDecoder, currentOnlineDriverProvider);
         channel = mock(MessageChannel.class);
     }
 
@@ -103,4 +110,78 @@ class DriverLocationStompSecurityInterceptorTest {
 
         assertThat(interceptor.preSend(message, channel)).isNotNull();
     }
+
+
+    @Test
+    void shouldAllowOnlyAnEligibleOnlineDriverToSubscribeToPrivateOfferQueues() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/user/queue/driver-offers");
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                "driver@example.com", "", List.of()
+        ));
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, channel)).isNotNull();
+        org.mockito.Mockito.verify(currentOnlineDriverProvider)
+                .requireCurrentOnlineDriver("driver@example.com");
+    }
+
+    @Test
+    void shouldRejectPassengerSubscriptionToPrivateOfferQueues() {
+        doThrow(new DriverLocationAccessDeniedException())
+                .when(currentOnlineDriverProvider).requireCurrentOnlineDriver("passenger@example.com");
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/user/queue/driver-offers");
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                "passenger@example.com", "", List.of()
+        ));
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(message, channel))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void shouldAllowAuthenticatedOfferAcknowledgementDestinationThroughToController() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SEND);
+        accessor.setDestination("/app/driver-offers/ack");
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                "driver@example.com", "", List.of()
+        ));
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, channel)).isNotNull();
+    }
+
+    @Test
+    void shouldAllowAuthenticatedOfferResponseDestinationThroughToController() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SEND);
+        accessor.setDestination("/app/driver-offers/respond");
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                "driver@example.com", "", List.of()
+        ));
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, channel)).isNotNull();
+    }
+
+    @Test
+    void shouldAllowOnlyEligibleDriverToSubscribeToPrivateOfferResponseQueue() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/user/queue/driver-offers/response");
+        accessor.setUser(new UsernamePasswordAuthenticationToken(
+                "driver@example.com", "", List.of()
+        ));
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, channel)).isNotNull();
+        org.mockito.Mockito.verify(currentOnlineDriverProvider).requireCurrentOnlineDriver("driver@example.com");
+    }
+
+
 }

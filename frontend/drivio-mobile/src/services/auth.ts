@@ -1,9 +1,9 @@
-import * as AuthSession from 'expo-auth-session';
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
-import { appConfig } from '../config';
+import * as AuthSession from "expo-auth-session";
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+import { appConfig } from "../config";
 
-const CODE_VERIFIER_KEY = 'drivio.pkce-verifier';
+const CODE_VERIFIER_KEY = "drivio.pkce-verifier";
 
 export const authDiscovery = {
   authorizationEndpoint: `${appConfig.issuerUrl}/oauth2/authorize`,
@@ -11,18 +11,18 @@ export const authDiscovery = {
 };
 
 export function makeAuthRedirectUri() {
-  if (Platform.OS === 'web') {
-    return 'http://localhost:8081/auth/callback';
+  if (Platform.OS === "web") {
+    return "http://localhost:8081/auth/callback";
   }
 
   return AuthSession.makeRedirectUri({
-    scheme: 'drivio',
-    path: 'auth/callback',
+    scheme: "drivio",
+    path: "auth/callback",
   });
 }
 
 export async function saveCodeVerifier(codeVerifier: string) {
-  if (Platform.OS === 'web') {
+  if (Platform.OS === "web") {
     globalThis.sessionStorage?.setItem(CODE_VERIFIER_KEY, codeVerifier);
     return;
   }
@@ -30,8 +30,9 @@ export async function saveCodeVerifier(codeVerifier: string) {
 }
 
 export async function takeCodeVerifier() {
-  if (Platform.OS === 'web') {
-    const codeVerifier = globalThis.sessionStorage?.getItem(CODE_VERIFIER_KEY) ?? null;
+  if (Platform.OS === "web") {
+    const codeVerifier =
+      globalThis.sessionStorage?.getItem(CODE_VERIFIER_KEY) ?? null;
     globalThis.sessionStorage?.removeItem(CODE_VERIFIER_KEY);
     return codeVerifier;
   }
@@ -43,7 +44,7 @@ export async function takeCodeVerifier() {
 export async function exchangeAuthorizationCode(
   code: string,
   redirectUri: string,
-  codeVerifier?: string
+  codeVerifier?: string,
 ) {
   return AuthSession.exchangeCodeAsync(
     {
@@ -52,6 +53,6 @@ export async function exchangeAuthorizationCode(
       redirectUri,
       extraParams: codeVerifier ? { code_verifier: codeVerifier } : undefined,
     },
-    authDiscovery
+    authDiscovery,
   );
 }

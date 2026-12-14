@@ -5,7 +5,8 @@ import java.util.UUID;
 
 public interface RideMatchingStore {
 
-    List<UUID> findNearbyDriverIds(double latitude, double longitude, double radiusKm, int limit);
+    /** Returns every driver in the radius, ordered by distance, for one-time durable snapshot creation. */
+    List<UUID> findNearbyDriverIdsWithinRadius(double latitude, double longitude, double radiusKm);
 
     boolean createOffer(UUID rideId, UUID driverId);
 

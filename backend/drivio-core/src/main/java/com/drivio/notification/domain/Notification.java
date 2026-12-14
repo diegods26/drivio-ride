@@ -32,6 +32,12 @@ public record Notification(
         }
     }
 
+    public static Notification create(UUID id, UUID recipientId, NotificationType type,
+                                      String title, String body, UUID rideId, Instant createdAt) {
+        return new Notification(id, recipientId, type, title, body, rideId,
+                NotificationStatus.UNREAD, createdAt, null);
+    }
+
     public static Notification create(
             UUID recipientId, NotificationType type, String title, String body, UUID rideId
     ) {
