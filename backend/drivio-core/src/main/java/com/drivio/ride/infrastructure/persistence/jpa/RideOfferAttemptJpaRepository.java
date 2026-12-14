@@ -17,17 +17,23 @@ public interface RideOfferAttemptJpaRepository extends JpaRepository<RideOfferAt
     List<RideOfferAttemptJpaEntity> findByMatchingRoundIdOrderByCreatedAtAsc(UUID matchingRoundId);
     boolean existsByMatchingRoundIdAndDriverId(UUID matchingRoundId, UUID driverId);
 
+
     @Query(value = """
-            SELECT id
-              FROM ride_offer_attempts
-             WHERE status = 'PENDING'
-               AND delivered_at IS NOT NULL
-               AND expires_at <= :now
-             ORDER BY expires_at ASC
-             LIMIT :batchLimit
-            """, nativeQuery = true)
-    List<UUID> findDuePendingAttemptIds(@Param("now") java.time.Instant now,
-                                        @Param("batchLimit") int batchLimit);
+        SELECT id
+          FROM ride_offer_attempts
+         WHERE status = 'PENDING'
+           AND delivered_at IS NOT NULL
+           AND (
+                (expiration_retry_at IS NULL AND expires_at <= :now)
+                OR expiration_retry_at <= :now
+           )
+         ORDER BY COALESCE(expiration_retry_at, expires_at) ASC, id ASC
+         LIMIT :batchLimit
+        """, nativeQuery = true)
+    List<UUID> findDuePendingAttemptIds(
+            @Param("now") java.time.Instant now,
+            @Param("batchLimit") int batchLimit);
+
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """

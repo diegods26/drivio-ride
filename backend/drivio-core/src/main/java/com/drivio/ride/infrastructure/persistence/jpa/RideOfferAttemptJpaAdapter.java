@@ -196,7 +196,9 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
     public boolean expireIfDue(UUID attemptId, Instant expiredAt) {
         int updated = entityManager.createNativeQuery("""
                 UPDATE ride_offer_attempts
-                   SET status = 'EXPIRED', responded_at = :expiredAt
+                   SET status = 'EXPIRED',
+                       responded_at = :expiredAt,
+                       expiration_retry_at = NULL
                  WHERE id = :attemptId
                    AND status = 'PENDING'
                    AND delivered_at IS NOT NULL
@@ -215,6 +217,37 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
         if (limit < 1) throw new IllegalArgumentException("Expiration batch limit must be positive");
         return repository.findDuePendingAttemptIds(now, limit);
     }
+
+
+    @Override
+    @Transactional
+    public boolean scheduleExpirationRetry(UUID attemptId, Instant now, Instant retryAt) {
+        if (retryAt == null || !retryAt.isAfter(now)) {
+            throw new IllegalArgumentException(
+                    "Expiration retry time must be after current time");
+        }
+
+        int updated = entityManager.createNativeQuery("""
+            UPDATE ride_offer_attempts
+               SET expiration_retry_at = :retryAt
+             WHERE id = :attemptId
+               AND status = 'PENDING'
+               AND delivered_at IS NOT NULL
+               AND expires_at <= :now
+               AND (
+                    expiration_retry_at IS NULL
+                    OR expiration_retry_at <= :now
+               )
+            """)
+                .setParameter("attemptId", attemptId)
+                .setParameter("now", now)
+                .setParameter("retryAt", retryAt)
+                .executeUpdate();
+
+        entityManager.clear();
+        return updated == 1;
+    }
+
 
     private static RideOfferAttemptJpaEntity toEntity(RideOfferAttempt attempt) {
         RideRouteSnapshot snapshot = attempt.routeSnapshot();

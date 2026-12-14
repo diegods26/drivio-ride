@@ -259,6 +259,70 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 .hasMessageContaining("uk_ride_offer_attempts_round_driver");
     }
 
+    @Test
+    void shouldDelayFailedExpirationUntilItsPersistedRetryTime() {
+        UUID passengerId = createUser(Role.PASSENGER);
+        UUID driverId = createUser(Role.DRIVER);
+
+        Instant createdAt = Instant.parse("2026-12-14T10:00:00Z");
+
+        Ride ride = rideRepository.save(Ride.request(
+                passengerId,
+                new RideRoute(
+                        new Coordinate(-23.56, -46.64),
+                        new Coordinate(-23.57, -46.65)
+                ),
+                new FareEstimate(Money.brl("30.00"), 8.0, "TEST"),
+                createdAt
+        ));
+
+        MatchingRound round = matchingRoundRepository.save(
+                MatchingRound.start(
+                        ride.id(),
+                        1,
+                        MatchingStrategy.initial(RideCategory.STANDARD),
+                        createdAt
+                )
+        );
+
+        RideOfferAttempt attempt = offerRepository.save(
+                RideOfferAttempt.create(
+                        round.id(),
+                        ride.id(),
+                        snapshot(driverId, createdAt),
+                        createdAt
+                ).markDelivered(createdAt.plusSeconds(1))
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Instant expirationTime = createdAt.plusSeconds(11);
+        Instant retryAt = expirationTime.plusSeconds(5);
+
+        assertThat(offerRepository.findDuePendingAttemptIds(
+                expirationTime, 100
+        )).containsExactly(attempt.id());
+
+        assertThat(offerRepository.scheduleExpirationRetry(
+                attempt.id(),
+                expirationTime,
+                retryAt
+        )).isTrue();
+
+        entityManager.clear();
+
+        assertThat(offerRepository.findDuePendingAttemptIds(
+                expirationTime.plusSeconds(4),
+                100
+        )).doesNotContain(attempt.id());
+
+        assertThat(offerRepository.findDuePendingAttemptIds(
+                retryAt,
+                100
+        )).containsExactly(attempt.id());
+    }
+
     private RideRouteSnapshot snapshot(UUID driverId, Instant capturedAt) {
         return new RideRouteSnapshot(driverId,
                 new Coordinate(-23.55, -46.63), new Coordinate(-23.56, -46.64),

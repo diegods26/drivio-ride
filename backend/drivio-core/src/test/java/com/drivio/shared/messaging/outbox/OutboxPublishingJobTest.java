@@ -1,9 +1,10 @@
-package com.drivio.shared.infrastructure.messaging.outbox;
+package com.drivio.shared.messaging.outbox;
 
 import com.drivio.shared.application.port.out.OutboxMessageRepository;
 import com.drivio.shared.domain.model.OutboxMessage;
 import com.drivio.shared.domain.model.OutboxStatus;
 import com.drivio.shared.infrastructure.messaging.kafka.KafkaOutboxMessagePublisher;
+import com.drivio.shared.infrastructure.messaging.outbox.OutboxPublishingJob;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.support.SendResult;
 
@@ -97,4 +98,68 @@ class OutboxPublishingJobTest {
             throw new TimeoutException("Simulated send timeout");
         }
     }
+
+    @Test
+    void shouldContinueBatchWhenSchedulingRetryFailsForOneMessage() {
+        OutboxMessageRepository repository =
+                mock(OutboxMessageRepository.class);
+
+        KafkaOutboxMessagePublisher publisher =
+                mock(KafkaOutboxMessagePublisher.class);
+
+        OutboxMessage failedMessage = pendingMessage();
+        OutboxMessage successfulMessage = pendingMessage();
+
+        UUID workerId = UUID.randomUUID();
+
+        when(repository.claimReadyToPublish(any(), any(), eq(50), any()))
+                .thenReturn(List.of(failedMessage, successfulMessage));
+
+        when(publisher.publish(failedMessage))
+                .thenReturn(CompletableFuture.failedFuture(
+                        new IllegalStateException("Kafka unavailable")));
+
+        when(publisher.publish(successfulMessage))
+                .thenReturn(CompletableFuture.completedFuture(
+                        mock(SendResult.class)));
+
+        when(repository.scheduleRetry(
+                eq(failedMessage.eventId()),
+                any(),
+                any(),
+                any()
+        )).thenThrow(new IllegalStateException("Database temporarily unavailable"));
+
+        when(repository.markPublished(
+                eq(successfulMessage.eventId()),
+                any(),
+                any()
+        )).thenReturn(true);
+
+        OutboxPublishingJob job = new OutboxPublishingJob(
+                repository,
+                publisher,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                50,
+                Duration.ofSeconds(30),
+                Duration.ofSeconds(2),
+                Duration.ofMinutes(5)
+        );
+
+        job.publishPendingMessages();
+
+        verify(repository).scheduleRetry(
+                eq(failedMessage.eventId()),
+                any(),
+                any(),
+                contains("IllegalStateException")
+        );
+
+        verify(repository).markPublished(
+                eq(successfulMessage.eventId()),
+                any(),
+                any()
+        );
+    }
+
 }
