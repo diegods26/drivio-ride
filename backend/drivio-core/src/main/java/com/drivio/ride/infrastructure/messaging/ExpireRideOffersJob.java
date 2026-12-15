@@ -59,7 +59,7 @@ public class ExpireRideOffersJob {
 
         for (UUID attemptId : attemptIds) {
             try {
-                responseService.expire(attemptId);
+                responseService.expire(attemptId, claimToken);
             } catch (RuntimeException failure) {
                 scheduleRetry(
                         attemptId,

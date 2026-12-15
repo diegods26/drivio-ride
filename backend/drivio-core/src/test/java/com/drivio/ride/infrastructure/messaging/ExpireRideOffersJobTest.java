@@ -1,8 +1,8 @@
-
 package com.drivio.ride.infrastructure.messaging;
 
 import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.usecase.RespondToRideOfferService;
+import com.drivio.ride.infrastructure.messaging.ExpireRideOffersJob;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -41,7 +41,7 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         )).thenReturn(List.of(attemptId));
 
-        when(responseService.expire(attemptId))
+        when(responseService.expire(eq(attemptId), any(UUID.class)))
                 .thenThrow(new IllegalStateException("Kafka unavailable"));
 
         when(repository.scheduleExpirationRetry(
@@ -66,12 +66,15 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         );
 
-        assertNotNull(claimTokenCaptor.getValue());
+        UUID claimToken = claimTokenCaptor.getValue();
+        assertNotNull(claimToken);
+
+        verify(responseService).expire(attemptId, claimToken);
 
         verify(repository).scheduleExpirationRetry(
                 attemptId,
                 FAILURE_BACKOFF,
-                claimTokenCaptor.getValue()
+                claimToken
         );
     }
 
@@ -92,10 +95,10 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
 
-        when(responseService.expire(failedAttemptId))
+        when(responseService.expire(eq(failedAttemptId), any(UUID.class)))
                 .thenThrow(new IllegalStateException("Kafka unavailable"));
 
-        when(responseService.expire(successfulAttemptId))
+        when(responseService.expire(eq(successfulAttemptId), any(UUID.class)))
                 .thenReturn(true);
 
         when(repository.scheduleExpirationRetry(
@@ -111,9 +114,6 @@ class ExpireRideOffersJobTest {
 
         job.expireDueOffers();
 
-        verify(responseService).expire(failedAttemptId);
-        verify(responseService).expire(successfulAttemptId);
-
         ArgumentCaptor<UUID> claimTokenCaptor =
                 ArgumentCaptor.forClass(UUID.class);
 
@@ -123,10 +123,15 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         );
 
+        UUID claimToken = claimTokenCaptor.getValue();
+
+        verify(responseService).expire(failedAttemptId, claimToken);
+        verify(responseService).expire(successfulAttemptId, claimToken);
+
         verify(repository).scheduleExpirationRetry(
                 failedAttemptId,
                 FAILURE_BACKOFF,
-                claimTokenCaptor.getValue()
+                claimToken
         );
     }
 
@@ -147,7 +152,7 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
 
-        when(responseService.expire(failedAttemptId))
+        when(responseService.expire(eq(failedAttemptId), any(UUID.class)))
                 .thenThrow(new IllegalStateException("Expiration failed"));
 
         when(repository.scheduleExpirationRetry(
@@ -156,7 +161,7 @@ class ExpireRideOffersJobTest {
                 any(UUID.class)
         )).thenThrow(new IllegalStateException("Database unavailable"));
 
-        when(responseService.expire(successfulAttemptId))
+        when(responseService.expire(eq(successfulAttemptId), any(UUID.class)))
                 .thenReturn(true);
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
@@ -165,9 +170,6 @@ class ExpireRideOffersJobTest {
         );
 
         job.expireDueOffers();
-
-        verify(responseService).expire(failedAttemptId);
-        verify(responseService).expire(successfulAttemptId);
 
         ArgumentCaptor<UUID> claimTokenCaptor =
                 ArgumentCaptor.forClass(UUID.class);
@@ -178,10 +180,15 @@ class ExpireRideOffersJobTest {
                 eq(BATCH_SIZE)
         );
 
+        UUID claimToken = claimTokenCaptor.getValue();
+
+        verify(responseService).expire(failedAttemptId, claimToken);
+        verify(responseService).expire(successfulAttemptId, claimToken);
+
         verify(repository).scheduleExpirationRetry(
                 failedAttemptId,
                 FAILURE_BACKOFF,
-                claimTokenCaptor.getValue()
+                claimToken
         );
     }
 }

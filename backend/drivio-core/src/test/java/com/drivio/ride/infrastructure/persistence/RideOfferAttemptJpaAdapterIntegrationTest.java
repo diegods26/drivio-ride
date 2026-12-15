@@ -142,9 +142,23 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(offerRepository.expireIfDue(attempt.id())).isTrue();
+        UUID claimToken = UUID.randomUUID();
 
-        assertThat(offerRepository.expireIfDue(attempt.id())).isFalse();
+        assertThat(
+                offerRepository.claimDuePendingAttemptIds(
+                        Duration.ofSeconds(30),
+                        claimToken,
+                        100
+                )
+        ).contains(attempt.id());
+
+        assertThat(
+                offerRepository.expireIfDue(attempt.id(), claimToken)
+        ).isTrue();
+
+        assertThat(
+                offerRepository.expireIfDue(attempt.id(), claimToken)
+        ).isFalse();
 
         entityManager.clear();
 

@@ -41,8 +41,11 @@ public interface RideOfferAttemptRepository {
     /** Atomically records a driver decline before the authoritative deadline. */
     boolean declineIfPendingAndUnexpired(UUID attemptId, UUID driverId, Instant respondedAt);
 
-    /** Atomically expires one delivered offer at or after its database deadline. */
-    boolean expireIfDue(UUID attemptId);
+    /**
+     * Atomically expires a delivered offer only while the caller
+     * still owns a valid expiration claim.
+     */
+    boolean expireIfDue(UUID attemptId, UUID claimToken);
 
     /** Returns a bounded page of delivered offers whose response deadline has elapsed. */
     List<UUID> findDuePendingAttemptIds(Instant now, int limit);
