@@ -1,8 +1,9 @@
+
 package com.drivio.ride.infrastructure.messaging;
 
 import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.usecase.RespondToRideOfferService;
-import com.drivio.ride.infrastructure.messaging.ExpireRideOffersJob;
+import com.drivio.ride.infrastructure.config.RideOfferExpirationProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -10,7 +11,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -23,7 +24,41 @@ class ExpireRideOffersJobTest {
     private static final Duration FAILURE_BACKOFF =
             Duration.ofSeconds(5);
 
-    private static final int BATCH_SIZE = 100;
+    private static final int BATCH_SIZE = 25;
+
+    private RideOfferExpirationProperties properties() {
+        RideOfferExpirationProperties properties =
+                new RideOfferExpirationProperties();
+
+        properties.setBatchSize(BATCH_SIZE);
+        properties.setClaimLease(CLAIM_LEASE);
+        properties.setFailureBackoff(FAILURE_BACKOFF);
+
+        return properties;
+    }
+
+    @Test
+    void shouldUseConfiguredExpirationProperties() {
+        RideOfferAttemptRepository repository =
+                mock(RideOfferAttemptRepository.class);
+
+        RespondToRideOfferService responseService =
+                mock(RespondToRideOfferService.class);
+
+        ExpireRideOffersJob job = new ExpireRideOffersJob(
+                repository,
+                responseService,
+                properties()
+        );
+
+        job.expireDueOffers();
+
+        verify(repository).claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        );
+    }
 
     @Test
     void shouldScheduleRetryWhenExpirationProcessingFails() {
@@ -52,7 +87,8 @@ class ExpireRideOffersJobTest {
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService
+                responseService,
+                properties()
         );
 
         job.expireDueOffers();
@@ -109,7 +145,8 @@ class ExpireRideOffersJobTest {
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService
+                responseService,
+                properties()
         );
 
         job.expireDueOffers();
@@ -166,7 +203,8 @@ class ExpireRideOffersJobTest {
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService
+                responseService,
+                properties()
         );
 
         job.expireDueOffers();
@@ -190,5 +228,15 @@ class ExpireRideOffersJobTest {
                 FAILURE_BACKOFF,
                 claimToken
         );
+    }
+
+    @Test
+    void shouldExposeConservativeDefaultConfiguration() {
+        RideOfferExpirationProperties properties =
+                new RideOfferExpirationProperties();
+
+        assertEquals(25, properties.getBatchSize());
+        assertEquals(Duration.ofSeconds(30), properties.getClaimLease());
+        assertEquals(Duration.ofSeconds(5), properties.getFailureBackoff());
     }
 }
