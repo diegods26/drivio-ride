@@ -4,6 +4,7 @@ package com.drivio.ride.infrastructure.messaging;
 import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.usecase.RespondToRideOfferService;
 import com.drivio.ride.infrastructure.config.RideOfferExpirationProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -17,6 +18,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class ExpireRideOffersJobTest {
+
+    private static final String METRIC_PREFIX =
+            "drivio.ride.offers.expiration.";
 
     private static final Duration CLAIM_LEASE =
             Duration.ofSeconds(30);
@@ -37,197 +41,304 @@ class ExpireRideOffersJobTest {
         return properties;
     }
 
-    @Test
-    void shouldUseConfiguredExpirationProperties() {
+    private TestFixture fixture() {
         RideOfferAttemptRepository repository =
                 mock(RideOfferAttemptRepository.class);
 
         RespondToRideOfferService responseService =
                 mock(RespondToRideOfferService.class);
+
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
                 responseService,
-                properties()
+                properties(),
+                registry
         );
 
-        job.expireDueOffers();
+        return new TestFixture(
+                repository,
+                responseService,
+                registry,
+                job
+        );
+    }
 
-        verify(repository).claimDuePendingAttemptIds(
+    private double counter(
+            SimpleMeterRegistry registry,
+            String metricName
+    ) {
+        return registry.get(METRIC_PREFIX + metricName)
+                .counter()
+                .count();
+    }
+
+    @Test
+    void shouldUseConfiguredExpirationProperties() {
+        TestFixture fixture = fixture();
+
+        when(fixture.repository().claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        )).thenReturn(List.of());
+
+        fixture.job().expireDueOffers();
+
+        verify(fixture.repository()).claimDuePendingAttemptIds(
                 eq(CLAIM_LEASE),
                 any(UUID.class),
                 eq(BATCH_SIZE)
         );
+
+        assertEquals(
+                1,
+                fixture.registry()
+                        .get(METRIC_PREFIX + "batch.duration")
+                        .timer()
+                        .count()
+        );
     }
 
     @Test
-    void shouldScheduleRetryWhenExpirationProcessingFails() {
-        RideOfferAttemptRepository repository =
-                mock(RideOfferAttemptRepository.class);
+    void shouldRecordClaimedAndExpiredOffers() {
+        TestFixture fixture = fixture();
 
-        RespondToRideOfferService responseService =
-                mock(RespondToRideOfferService.class);
+        UUID firstAttemptId = UUID.randomUUID();
+        UUID secondAttemptId = UUID.randomUUID();
+
+        when(fixture.repository().claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        )).thenReturn(List.of(firstAttemptId, secondAttemptId));
+
+        when(fixture.responseService().expire(
+                any(UUID.class),
+                any(UUID.class)
+        )).thenReturn(true);
+
+        fixture.job().expireDueOffers();
+
+        assertEquals(2, counter(fixture.registry(), "claimed"));
+        assertEquals(2, counter(fixture.registry(), "expired"));
+        assertEquals(0, counter(fixture.registry(), "not.applied"));
+        assertEquals(0, counter(fixture.registry(), "failures"));
+    }
+
+    @Test
+    void shouldRecordExpirationNotApplied() {
+        TestFixture fixture = fixture();
 
         UUID attemptId = UUID.randomUUID();
 
-        when(repository.claimDuePendingAttemptIds(
+        when(fixture.repository().claimDuePendingAttemptIds(
                 eq(CLAIM_LEASE),
                 any(UUID.class),
                 eq(BATCH_SIZE)
         )).thenReturn(List.of(attemptId));
 
-        when(responseService.expire(eq(attemptId), any(UUID.class)))
-                .thenThrow(new IllegalStateException("Kafka unavailable"));
+        when(fixture.responseService().expire(
+                eq(attemptId),
+                any(UUID.class)
+        )).thenReturn(false);
 
-        when(repository.scheduleExpirationRetry(
+        fixture.job().expireDueOffers();
+
+        assertEquals(1, counter(fixture.registry(), "claimed"));
+        assertEquals(0, counter(fixture.registry(), "expired"));
+        assertEquals(1, counter(fixture.registry(), "not.applied"));
+        assertEquals(0, counter(fixture.registry(), "failures"));
+
+        verify(fixture.repository(), never()).scheduleExpirationRetry(
+                any(UUID.class),
+                any(Duration.class),
+                any(UUID.class)
+        );
+    }
+
+    @Test
+    void shouldScheduleRetryWhenExpirationProcessingFails() {
+        TestFixture fixture = fixture();
+
+        UUID attemptId = UUID.randomUUID();
+
+        when(fixture.repository().claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        )).thenReturn(List.of(attemptId));
+
+        when(fixture.responseService().expire(
+                eq(attemptId),
+                any(UUID.class)
+        )).thenThrow(new IllegalStateException("Kafka unavailable"));
+
+        when(fixture.repository().scheduleExpirationRetry(
                 eq(attemptId),
                 eq(FAILURE_BACKOFF),
                 any(UUID.class)
         )).thenReturn(true);
 
-        ExpireRideOffersJob job = new ExpireRideOffersJob(
-                repository,
-                responseService,
-                properties()
-        );
-
-        job.expireDueOffers();
+        fixture.job().expireDueOffers();
 
         ArgumentCaptor<UUID> claimTokenCaptor =
                 ArgumentCaptor.forClass(UUID.class);
 
-        verify(repository).claimDuePendingAttemptIds(
+        verify(fixture.repository).claimDuePendingAttemptIds(
                 eq(CLAIM_LEASE),
                 claimTokenCaptor.capture(),
                 eq(BATCH_SIZE)
         );
 
         UUID claimToken = claimTokenCaptor.getValue();
+
         assertNotNull(claimToken);
 
-        verify(responseService).expire(attemptId, claimToken);
+        verify(fixture.responseService()).expire(attemptId, claimToken);
 
-        verify(repository).scheduleExpirationRetry(
+        verify(fixture.repository()).scheduleExpirationRetry(
                 attemptId,
                 FAILURE_BACKOFF,
                 claimToken
         );
+
+        assertEquals(1, counter(fixture.registry(), "failures"));
+        assertEquals(1, counter(fixture.registry(), "retry.scheduled"));
+        assertEquals(0, counter(fixture.registry(), "retry.not.scheduled"));
+        assertEquals(0, counter(fixture.registry(), "retry.failed"));
+    }
+
+    @Test
+    void shouldRecordWhenRetryIsNotScheduled() {
+        TestFixture fixture = fixture();
+
+        UUID attemptId = UUID.randomUUID();
+
+        when(fixture.repository().claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        )).thenReturn(List.of(attemptId));
+
+        when(fixture.responseService().expire(
+                eq(attemptId),
+                any(UUID.class)
+        )).thenThrow(new IllegalStateException("Expiration failed"));
+
+        when(fixture.repository().scheduleExpirationRetry(
+                eq(attemptId),
+                eq(FAILURE_BACKOFF),
+                any(UUID.class)
+        )).thenReturn(false);
+
+        fixture.job().expireDueOffers();
+
+        assertEquals(1, counter(fixture.registry(), "failures"));
+        assertEquals(0, counter(fixture.registry(), "retry.scheduled"));
+        assertEquals(1, counter(fixture.registry(), "retry.not.scheduled"));
+        assertEquals(0, counter(fixture.registry(), "retry.failed"));
+    }
+
+    @Test
+    void shouldRecordWhenRetrySchedulingFails() {
+        TestFixture fixture = fixture();
+
+        UUID attemptId = UUID.randomUUID();
+
+        when(fixture.repository().claimDuePendingAttemptIds(
+                eq(CLAIM_LEASE),
+                any(UUID.class),
+                eq(BATCH_SIZE)
+        )).thenReturn(List.of(attemptId));
+
+        when(fixture.responseService().expire(
+                eq(attemptId),
+                any(UUID.class)
+        )).thenThrow(new IllegalStateException("Expiration failed"));
+
+        when(fixture.repository().scheduleExpirationRetry(
+                eq(attemptId),
+                eq(FAILURE_BACKOFF),
+                any(UUID.class)
+        )).thenThrow(new IllegalStateException("Database unavailable"));
+
+        fixture.job().expireDueOffers();
+
+        assertEquals(1, counter(fixture.registry(), "failures"));
+        assertEquals(0, counter(fixture.registry(), "retry.scheduled"));
+        assertEquals(0, counter(fixture.registry(), "retry.not.scheduled"));
+        assertEquals(1, counter(fixture.registry(), "retry.failed"));
     }
 
     @Test
     void shouldContinueProcessingOtherOffersWhenOneExpirationFails() {
-        RideOfferAttemptRepository repository =
-                mock(RideOfferAttemptRepository.class);
-
-        RespondToRideOfferService responseService =
-                mock(RespondToRideOfferService.class);
+        TestFixture fixture = fixture();
 
         UUID failedAttemptId = UUID.randomUUID();
         UUID successfulAttemptId = UUID.randomUUID();
 
-        when(repository.claimDuePendingAttemptIds(
+        when(fixture.repository().claimDuePendingAttemptIds(
                 eq(CLAIM_LEASE),
                 any(UUID.class),
                 eq(BATCH_SIZE)
         )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
 
-        when(responseService.expire(eq(failedAttemptId), any(UUID.class)))
-                .thenThrow(new IllegalStateException("Kafka unavailable"));
+        when(fixture.responseService().expire(
+                eq(failedAttemptId),
+                any(UUID.class)
+        )).thenThrow(new IllegalStateException("Kafka unavailable"));
 
-        when(responseService.expire(eq(successfulAttemptId), any(UUID.class)))
-                .thenReturn(true);
+        when(fixture.responseService().expire(
+                eq(successfulAttemptId),
+                any(UUID.class)
+        )).thenReturn(true);
 
-        when(repository.scheduleExpirationRetry(
+        when(fixture.repository().scheduleExpirationRetry(
                 eq(failedAttemptId),
                 eq(FAILURE_BACKOFF),
                 any(UUID.class)
         )).thenReturn(true);
 
-        ExpireRideOffersJob job = new ExpireRideOffersJob(
-                repository,
-                responseService,
-                properties()
-        );
+        fixture.job().expireDueOffers();
 
-        job.expireDueOffers();
+        verify(fixture.responseService(), times(1))
+                .expire(eq(failedAttemptId), any(UUID.class));
 
-        ArgumentCaptor<UUID> claimTokenCaptor =
-                ArgumentCaptor.forClass(UUID.class);
+        verify(fixture.responseService(), times(1))
+                .expire(eq(successfulAttemptId), any(UUID.class));
 
-        verify(repository).claimDuePendingAttemptIds(
-                eq(CLAIM_LEASE),
-                claimTokenCaptor.capture(),
-                eq(BATCH_SIZE)
-        );
-
-        UUID claimToken = claimTokenCaptor.getValue();
-
-        verify(responseService).expire(failedAttemptId, claimToken);
-        verify(responseService).expire(successfulAttemptId, claimToken);
-
-        verify(repository).scheduleExpirationRetry(
-                failedAttemptId,
-                FAILURE_BACKOFF,
-                claimToken
-        );
+        assertEquals(2, counter(fixture.registry(), "claimed"));
+        assertEquals(1, counter(fixture.registry(), "expired"));
+        assertEquals(1, counter(fixture.registry(), "failures"));
+        assertEquals(1, counter(fixture.registry(), "retry.scheduled"));
     }
 
     @Test
-    void shouldNotStopBatchWhenSchedulingExpirationRetryAlsoFails() {
-        RideOfferAttemptRepository repository =
-                mock(RideOfferAttemptRepository.class);
+    void shouldRecordBatchDurationWhenClaimFails() {
+        TestFixture fixture = fixture();
 
-        RespondToRideOfferService responseService =
-                mock(RespondToRideOfferService.class);
-
-        UUID failedAttemptId = UUID.randomUUID();
-        UUID successfulAttemptId = UUID.randomUUID();
-
-        when(repository.claimDuePendingAttemptIds(
+        when(fixture.repository().claimDuePendingAttemptIds(
                 eq(CLAIM_LEASE),
                 any(UUID.class),
                 eq(BATCH_SIZE)
-        )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
-
-        when(responseService.expire(eq(failedAttemptId), any(UUID.class)))
-                .thenThrow(new IllegalStateException("Expiration failed"));
-
-        when(repository.scheduleExpirationRetry(
-                eq(failedAttemptId),
-                eq(FAILURE_BACKOFF),
-                any(UUID.class)
         )).thenThrow(new IllegalStateException("Database unavailable"));
 
-        when(responseService.expire(eq(successfulAttemptId), any(UUID.class)))
-                .thenReturn(true);
-
-        ExpireRideOffersJob job = new ExpireRideOffersJob(
-                repository,
-                responseService,
-                properties()
+        assertThrows(
+                IllegalStateException.class,
+                () -> fixture.job().expireDueOffers()
         );
 
-        job.expireDueOffers();
-
-        ArgumentCaptor<UUID> claimTokenCaptor =
-                ArgumentCaptor.forClass(UUID.class);
-
-        verify(repository).claimDuePendingAttemptIds(
-                eq(CLAIM_LEASE),
-                claimTokenCaptor.capture(),
-                eq(BATCH_SIZE)
+        assertEquals(
+                1,
+                fixture.registry()
+                        .get(METRIC_PREFIX + "batch.duration")
+                        .timer()
+                        .count()
         );
 
-        UUID claimToken = claimTokenCaptor.getValue();
-
-        verify(responseService).expire(failedAttemptId, claimToken);
-        verify(responseService).expire(successfulAttemptId, claimToken);
-
-        verify(repository).scheduleExpirationRetry(
-                failedAttemptId,
-                FAILURE_BACKOFF,
-                claimToken
-        );
+        assertEquals(0, counter(fixture.registry(), "claimed"));
     }
 
     @Test
@@ -238,5 +349,13 @@ class ExpireRideOffersJobTest {
         assertEquals(25, properties.getBatchSize());
         assertEquals(Duration.ofSeconds(30), properties.getClaimLease());
         assertEquals(Duration.ofSeconds(5), properties.getFailureBackoff());
+    }
+
+    private record TestFixture(
+            RideOfferAttemptRepository repository,
+            RespondToRideOfferService responseService,
+            SimpleMeterRegistry registry,
+            ExpireRideOffersJob job
+    ) {
     }
 }
