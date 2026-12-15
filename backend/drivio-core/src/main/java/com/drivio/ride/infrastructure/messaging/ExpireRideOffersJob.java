@@ -4,6 +4,9 @@ package com.drivio.ride.infrastructure.messaging;
 import com.drivio.ride.application.port.out.RideOfferAttemptRepository;
 import com.drivio.ride.application.usecase.RespondToRideOfferService;
 import com.drivio.ride.infrastructure.config.RideOfferExpirationProperties;
+import com.drivio.ride.infrastructure.metrics.RideOfferExpirationMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,15 +30,18 @@ public class ExpireRideOffersJob {
     private final RideOfferAttemptRepository attemptRepository;
     private final RespondToRideOfferService responseService;
     private final RideOfferExpirationProperties properties;
+    private final RideOfferExpirationMetrics metrics;
 
     public ExpireRideOffersJob(
             RideOfferAttemptRepository attemptRepository,
             RespondToRideOfferService responseService,
-            RideOfferExpirationProperties properties
+            RideOfferExpirationProperties properties,
+            MeterRegistry meterRegistry
     ) {
         this.attemptRepository = attemptRepository;
         this.responseService = responseService;
         this.properties = properties;
+        this.metrics = new RideOfferExpirationMetrics(meterRegistry);
     }
 
     @Scheduled(
@@ -43,21 +49,37 @@ public class ExpireRideOffersJob {
                     "${drivio.messaging.ride-offers.expiration-poll-interval:PT1S}"
     )
     public void expireDueOffers() {
-        UUID claimToken = UUID.randomUUID();
+        Timer.Sample batchSample = metrics.startBatch();
 
-        List<UUID> attemptIds =
-                attemptRepository.claimDuePendingAttemptIds(
-                        properties.getClaimLease(),
-                        claimToken,
-                        properties.getBatchSize()
-                );
+        try {
+            UUID claimToken = UUID.randomUUID();
 
-        for (UUID attemptId : attemptIds) {
-            try {
-                responseService.expire(attemptId, claimToken);
-            } catch (RuntimeException failure) {
-                scheduleRetry(attemptId, claimToken, failure);
+            List<UUID> attemptIds =
+                    attemptRepository.claimDuePendingAttemptIds(
+                            properties.getClaimLease(),
+                            claimToken,
+                            properties.getBatchSize()
+                    );
+
+            metrics.recordClaimed(attemptIds.size());
+
+            for (UUID attemptId : attemptIds) {
+                try {
+                    boolean expired =
+                            responseService.expire(attemptId, claimToken);
+
+                    if (expired) {
+                        metrics.recordExpired();
+                    } else {
+                        metrics.recordNotApplied();
+                    }
+                } catch (RuntimeException failure) {
+                    metrics.recordFailure();
+                    scheduleRetry(attemptId, claimToken, failure);
+                }
             }
+        } finally {
+            metrics.stopBatch(batchSample);
         }
     }
 
@@ -75,12 +97,16 @@ public class ExpireRideOffersJob {
                     );
 
             if (scheduled) {
+                metrics.recordRetryScheduled();
+
                 log.warn(
                         "Could not expire ride offer attempt {}. Retry scheduled.",
                         attemptId,
                         failure
                 );
             } else {
+                metrics.recordRetryNotScheduled();
+
                 log.debug(
                         "Expiration retry was not scheduled for attempt {}; " +
                                 "its state or claim may have changed",
@@ -88,6 +114,8 @@ public class ExpireRideOffersJob {
                 );
             }
         } catch (RuntimeException schedulingFailure) {
+            metrics.recordRetryFailed();
+
             schedulingFailure.addSuppressed(failure);
 
             log.error(
