@@ -86,6 +86,10 @@ drivio:
       retry-poll-interval: ${DRIVIO_RIDE_OFFER_RETRY_POLL_INTERVAL:PT1S}
       expiration-enabled: ${DRIVIO_RIDE_OFFER_EXPIRATION_ENABLED:false}
       expiration-poll-interval: ${DRIVIO_RIDE_OFFER_EXPIRATION_POLL_INTERVAL:PT1S}
+      expiration:
+        batch-size: ${DRIVIO_RIDE_OFFER_EXPIRATION_BATCH_SIZE:25}
+        claim-lease: ${DRIVIO_RIDE_OFFER_EXPIRATION_CLAIM_LEASE:PT30S}
+        failure-backoff: ${DRIVIO_RIDE_OFFER_EXPIRATION_FAILURE_BACKOFF:PT5S}
     matching:
       consumer-enabled: ${DRIVIO_RIDE_MATCHING_CONSUMER_ENABLED:false}
       consumer-group: ${DRIVIO_RIDE_MATCHING_CONSUMER_GROUP:drivio-ride-matching}
