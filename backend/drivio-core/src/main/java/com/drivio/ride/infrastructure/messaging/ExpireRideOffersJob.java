@@ -28,6 +28,7 @@ public class ExpireRideOffersJob {
 
     private static final int BATCH_SIZE = 100;
     private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(5);
+    private static final Duration CLAIM_LEASE = Duration.ofSeconds(30);
 
     private final RideOfferAttemptRepository attemptRepository;
     private final RespondToRideOfferService responseService;
@@ -49,29 +50,40 @@ public class ExpireRideOffersJob {
     )
     public void expireDueOffers() {
         Instant now = clock.instant();
+        Instant leaseUntil = now.plus(CLAIM_LEASE);
 
-        List<UUID> due = attemptRepository.findDuePendingAttemptIds(
+        UUID claimToken = UUID.randomUUID();
+
+        List<UUID> attemptIds = attemptRepository.claimDuePendingAttemptIds(
                 now,
+                leaseUntil,
+                claimToken,
                 BATCH_SIZE
         );
 
-        for (UUID attemptId : due) {
+        for (UUID attemptId : attemptIds) {
             try {
                 responseService.expire(attemptId);
             } catch (RuntimeException failure) {
-                scheduleRetry(attemptId, failure);
+                scheduleRetry(attemptId, claimToken, failure);
             }
         }
     }
 
-    private void scheduleRetry(UUID attemptId, RuntimeException failure) {
-        Instant retryAt = clock.instant().plus(FAILURE_BACKOFF);
+    private void scheduleRetry(
+            UUID attemptId,
+            UUID claimToken,
+            RuntimeException failure
+    ) {
+        Instant now = clock.instant();
+        Instant retryAt = now.plus(FAILURE_BACKOFF);
 
         try {
             boolean scheduled = attemptRepository.scheduleExpirationRetry(
                     attemptId,
-                    clock.instant(),
-                    retryAt
+                    now,
+                    retryAt,
+                    claimToken
             );
 
             if (scheduled) {
@@ -84,7 +96,7 @@ public class ExpireRideOffersJob {
             } else {
                 log.debug(
                         "Expiration retry was not scheduled for attempt {}; " +
-                                "its state or retry deadline may have changed",
+                                "its state or claim may have changed",
                         attemptId
                 );
             }
@@ -93,7 +105,7 @@ public class ExpireRideOffersJob {
 
             log.error(
                     "Could not schedule expiration retry for attempt {}. " +
-                            "The attempt may be selected again immediately.",
+                            "Its expiration claim will remain until its lease expires.",
                     attemptId,
                     schedulingFailure
             );
