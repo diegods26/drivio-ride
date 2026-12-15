@@ -194,26 +194,36 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
 
     @Override
     @Transactional
-    public boolean expireIfDue(UUID attemptId) {
+    public boolean expireIfDue(UUID attemptId, UUID claimToken) {
+
         if (attemptId == null) {
             throw new IllegalArgumentException(
                     "Offer attempt ID must not be null"
             );
         }
 
+        if (claimToken == null) {
+            throw new IllegalArgumentException(
+                    "Expiration claim token must not be null"
+            );
+        }
+
         int updated = entityManager.createNativeQuery("""
-            UPDATE ride_offer_attempts
-               SET status = 'EXPIRED',
-                   responded_at = statement_timestamp(),
-                   expiration_retry_at = NULL,
-                   expiration_claimed_until = NULL,
-                   expiration_claim_token = NULL
-             WHERE id = :attemptId
-               AND status = 'PENDING'
-               AND delivered_at IS NOT NULL
-               AND expires_at <= statement_timestamp()
-            """)
+        UPDATE ride_offer_attempts
+           SET status = 'EXPIRED',
+               responded_at = statement_timestamp(),
+               expiration_retry_at = NULL,
+               expiration_claimed_until = NULL,
+               expiration_claim_token = NULL
+         WHERE id = :attemptId
+           AND status = 'PENDING'
+           AND delivered_at IS NOT NULL
+           AND expires_at <= statement_timestamp()
+           AND expiration_claim_token = :claimToken
+           AND expiration_claimed_until > statement_timestamp()
+        """)
                 .setParameter("attemptId", attemptId)
+                .setParameter("claimToken", claimToken)
                 .executeUpdate();
 
         entityManager.clear();

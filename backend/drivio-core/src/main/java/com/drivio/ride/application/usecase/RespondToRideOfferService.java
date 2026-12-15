@@ -110,8 +110,9 @@ public class RespondToRideOfferService implements RespondToRideOfferUseCase {
 
     /** Called by the expiration scheduler; the database deadline remains authoritative. */
     @Transactional
-    public boolean expire(UUID offerAttemptId) {
-        if (!attemptRepository.expireIfDue(offerAttemptId)) {
+    public boolean expire(UUID offerAttemptId, UUID claimToken) {
+
+        if (!attemptRepository.expireIfDue(offerAttemptId, claimToken)) {
             return false;
         }
 
@@ -127,7 +128,6 @@ public class RespondToRideOfferService implements RespondToRideOfferUseCase {
 
         return true;
     }
-
     private void publishRideAccepted(RideOfferAttempt attempt, UUID driverId, Instant now) {
         var ride = rideRepository.findById(attempt.rideId())
                 .orElseThrow(() -> new IllegalStateException("Accepted ride was not found"));

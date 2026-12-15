@@ -22,7 +22,9 @@ import com.drivio.ride.domain.valueobject.RouteEstimate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -46,6 +48,9 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
 
     @Autowired
     private UserJpaRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void concurrentWorkersMustClaimDifferentUndeliveredOffers() throws Exception {
@@ -103,17 +108,18 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
 
         RideOfferAttempt deliveredAttempt = createAttempt(createdAt, true);
 
-        Instant expirationTime = deliveredAttempt.expiresAt().plusSeconds(1);
+        UUID claimToken = UUID.randomUUID();
 
         var pool = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
 
+
         try {
             var firstWorker = pool.submit(() ->
                     expireAfterBarrier(
                             deliveredAttempt.id(),
-                            expirationTime,
+                            claimToken,
                             ready,
                             start
                     ));
@@ -121,10 +127,18 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
             var secondWorker = pool.submit(() ->
                     expireAfterBarrier(
                             deliveredAttempt.id(),
-                            expirationTime,
+                            claimToken,
                             ready,
                             start
                     ));
+
+            assertThat(
+                    offerRepository.claimDuePendingAttemptIds(
+                            java.time.Duration.ofSeconds(30),
+                            claimToken,
+                            100
+                    )
+            ).contains(deliveredAttempt.id());
 
             assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
             start.countDown();
@@ -147,6 +161,62 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
             start.countDown();
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void workerMustNotProcessOfferAfterLosingExpirationLease() {
+
+        Instant createdAt = Instant.now().minusSeconds(30);
+
+        RideOfferAttempt attempt = createAttempt(createdAt, true);
+
+        UUID tokenA = UUID.randomUUID();
+        UUID tokenB = UUID.randomUUID();
+
+        // Worker A reivindica a oferta.
+        List<UUID> firstClaim = offerRepository.claimDuePendingAttemptIds(
+                Duration.ofSeconds(30),
+                tokenA,
+                100
+        );
+
+        assertThat(firstClaim).contains(attempt.id());
+
+        // Simulamos o vencimento do lease de A.
+        int updated = jdbcTemplate.update("""
+        UPDATE ride_offer_attempts
+           SET expiration_claimed_until =
+               statement_timestamp() - INTERVAL '1 second'
+         WHERE id = ?
+        """, attempt.id());
+
+        assertThat(updated).isEqualTo(1);
+
+        // Worker B reivindica a mesma oferta.
+        List<UUID> secondClaim = offerRepository.claimDuePendingAttemptIds(
+                Duration.ofSeconds(30),
+                tokenB,
+                100
+        );
+
+        assertThat(secondClaim).contains(attempt.id());
+
+        // Worker A tenta processar depois de perder o lease.
+        boolean workerAExpired =
+                offerRepository.expireIfDue(attempt.id(), tokenA);
+
+        // Worker B também tenta processar.
+        boolean workerBExpired =
+                offerRepository.expireIfDue(attempt.id(), tokenB);
+
+        assertThat(workerAExpired).isFalse();
+        assertThat(workerBExpired).isTrue();
+
+        assertThat(offerRepository.findById(attempt.id()))
+                .isPresent()
+                .get()
+                .extracting(RideOfferAttempt::status)
+                .isEqualTo(RideOfferStatus.EXPIRED);
     }
 
     private List<RideOfferAttempt> claimAfterBarrier(
@@ -173,7 +243,7 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
 
     private boolean expireAfterBarrier(
             UUID attemptId,
-            Instant expirationTime,
+            UUID claimToken,
             CountDownLatch ready,
             CountDownLatch start
     ) throws InterruptedException {
@@ -186,7 +256,7 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
             );
         }
 
-        return offerRepository.expireIfDue(attemptId);
+        return offerRepository.expireIfDue(attemptId, claimToken);
     }
 
     private RideOfferAttempt createAttempt(
