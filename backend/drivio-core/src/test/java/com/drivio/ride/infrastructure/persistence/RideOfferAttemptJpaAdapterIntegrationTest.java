@@ -298,29 +298,168 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
         entityManager.clear();
 
         Instant expirationTime = createdAt.plusSeconds(11);
+        Instant leaseUntil = expirationTime.plusSeconds(30);
         Instant retryAt = expirationTime.plusSeconds(5);
 
+        UUID claimToken = UUID.randomUUID();
+
+        // A oferta está elegível para expiração.
         assertThat(offerRepository.findDuePendingAttemptIds(
-                expirationTime, 100
+                expirationTime,
+                100
         )).containsExactly(attempt.id());
 
+        // O worker reivindica a oferta.
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                expirationTime,
+                leaseUntil,
+                claimToken,
+                100
+        )).containsExactly(attempt.id());
+
+        // O worker agenda uma nova tentativa de expiração.
         assertThat(offerRepository.scheduleExpirationRetry(
                 attempt.id(),
                 expirationTime,
-                retryAt
+                retryAt,
+                claimToken
         )).isTrue();
 
         entityManager.clear();
 
+        // Antes do horário de retry, a oferta não deve estar elegível.
         assertThat(offerRepository.findDuePendingAttemptIds(
                 expirationTime.plusSeconds(4),
                 100
         )).doesNotContain(attempt.id());
 
+        // No horário de retry, a oferta volta a estar elegível.
         assertThat(offerRepository.findDuePendingAttemptIds(
                 retryAt,
                 100
         )).containsExactly(attempt.id());
+    }
+
+    @Test
+    void shouldNotAllowAnotherWorkerToClaimAnOfferWithAnActiveLease() {
+        UUID passengerId = createUser(Role.PASSENGER);
+        UUID driverId = createUser(Role.DRIVER);
+
+        Instant createdAt = Instant.parse("2026-12-15T10:00:00Z");
+
+        RideOfferAttempt attempt = createDeliveredPendingAttempt(
+                passengerId,
+                driverId,
+                createdAt
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Instant now = createdAt.plusSeconds(11);
+        Instant leaseUntil = now.plusSeconds(30);
+
+        UUID firstClaimToken = UUID.randomUUID();
+        UUID secondClaimToken = UUID.randomUUID();
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                now,
+                leaseUntil,
+                firstClaimToken,
+                100
+        )).containsExactly(attempt.id());
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                now.plusSeconds(1),
+                leaseUntil.plusSeconds(1),
+                secondClaimToken,
+                100
+        )).isEmpty();
+    }
+
+    @Test
+    void shouldAllowAnotherWorkerToClaimAnOfferAfterLeaseExpiration() {
+        UUID passengerId = createUser(Role.PASSENGER);
+        UUID driverId = createUser(Role.DRIVER);
+
+        Instant createdAt = Instant.parse("2026-12-15T11:00:00Z");
+
+        RideOfferAttempt attempt = createDeliveredPendingAttempt(
+                passengerId,
+                driverId,
+                createdAt
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Instant now = createdAt.plusSeconds(11);
+        Instant firstLeaseUntil = now.plusSeconds(30);
+
+        UUID firstClaimToken = UUID.randomUUID();
+        UUID secondClaimToken = UUID.randomUUID();
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                now,
+                firstLeaseUntil,
+                firstClaimToken,
+                100
+        )).containsExactly(attempt.id());
+
+        Instant afterLeaseExpiration = firstLeaseUntil.plusSeconds(1);
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                afterLeaseExpiration,
+                afterLeaseExpiration.plusSeconds(30),
+                secondClaimToken,
+                100
+        )).containsExactly(attempt.id());
+    }
+
+    @Test
+    void shouldRejectRetrySchedulingFromAnOldClaimToken() {
+        UUID passengerId = createUser(Role.PASSENGER);
+        UUID driverId = createUser(Role.DRIVER);
+
+        Instant createdAt = Instant.parse("2026-12-15T12:00:00Z");
+
+        RideOfferAttempt attempt = createDeliveredPendingAttempt(
+                passengerId,
+                driverId,
+                createdAt
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Instant now = createdAt.plusSeconds(11);
+        Instant firstLeaseUntil = now.plusSeconds(30);
+
+        UUID firstClaimToken = UUID.randomUUID();
+        UUID secondClaimToken = UUID.randomUUID();
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                now,
+                firstLeaseUntil,
+                firstClaimToken,
+                100
+        )).containsExactly(attempt.id());
+
+        Instant afterLeaseExpiration = firstLeaseUntil.plusSeconds(1);
+
+        assertThat(offerRepository.claimDuePendingAttemptIds(
+                afterLeaseExpiration,
+                afterLeaseExpiration.plusSeconds(30),
+                secondClaimToken,
+                100
+        )).containsExactly(attempt.id());
+
+        assertThat(offerRepository.scheduleExpirationRetry(
+                attempt.id(),
+                afterLeaseExpiration,
+                afterLeaseExpiration.plusSeconds(5),
+                firstClaimToken
+        )).isFalse();
     }
 
     private RideRouteSnapshot snapshot(UUID driverId, Instant capturedAt) {
@@ -339,4 +478,39 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 cpf, "encoded-password", role, true, now, now));
         return id;
     }
+
+    private RideOfferAttempt createDeliveredPendingAttempt(
+            UUID passengerId,
+            UUID driverId,
+            Instant createdAt
+    ) {
+        Ride ride = rideRepository.save(Ride.request(
+                passengerId,
+                new RideRoute(
+                        new Coordinate(-23.56, -46.64),
+                        new Coordinate(-23.57, -46.65)
+                ),
+                new FareEstimate(Money.brl("30.00"), 8.0, "TEST"),
+                createdAt
+        ));
+
+        MatchingRound round = matchingRoundRepository.save(
+                MatchingRound.start(
+                        ride.id(),
+                        1,
+                        MatchingStrategy.initial(RideCategory.STANDARD),
+                        createdAt
+                )
+        );
+
+        return offerRepository.save(
+                RideOfferAttempt.create(
+                        round.id(),
+                        ride.id(),
+                        snapshot(driverId, createdAt),
+                        createdAt
+                ).markDelivered(createdAt.plusSeconds(1))
+        );
+    }
+
 }

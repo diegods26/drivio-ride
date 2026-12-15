@@ -198,7 +198,9 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
                 UPDATE ride_offer_attempts
                    SET status = 'EXPIRED',
                        responded_at = :expiredAt,
-                       expiration_retry_at = NULL
+                       expiration_retry_at = NULL,
+                       expiration_claimed_until = NULL,
+                       expiration_claim_token = NULL
                  WHERE id = :attemptId
                    AND status = 'PENDING'
                    AND delivered_at IS NOT NULL
@@ -218,36 +220,71 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
         return repository.findDuePendingAttemptIds(now, limit);
     }
 
+    @Override
+    @Transactional
+    public boolean scheduleExpirationRetry(
+            UUID attemptId,
+            Instant now,
+            Instant retryAt,
+            UUID claimToken
+    ) {
+        if (retryAt == null || !retryAt.isAfter(now)) {
+            throw new IllegalArgumentException(
+                    "Expiration retry time must be after now"
+            );
+        }
+
+        if (claimToken == null) {
+            throw new IllegalArgumentException(
+                    "Expiration claim token must not be null"
+            );
+        }
+
+        return repository.scheduleExpirationRetry(
+                attemptId,
+                now,
+                retryAt,
+                claimToken
+        ) == 1;
+    }
 
     @Override
     @Transactional
-    public boolean scheduleExpirationRetry(UUID attemptId, Instant now, Instant retryAt) {
-        if (retryAt == null || !retryAt.isAfter(now)) {
-            throw new IllegalArgumentException(
-                    "Expiration retry time must be after current time");
+    public List<UUID> claimDuePendingAttemptIds(
+            Instant now,
+            Instant leaseUntil,
+            UUID claimToken,
+            int limit
+    ) {
+        if (now == null) {
+            throw new IllegalArgumentException("Now must not be null");
         }
 
-        int updated = entityManager.createNativeQuery("""
-            UPDATE ride_offer_attempts
-               SET expiration_retry_at = :retryAt
-             WHERE id = :attemptId
-               AND status = 'PENDING'
-               AND delivered_at IS NOT NULL
-               AND expires_at <= :now
-               AND (
-                    expiration_retry_at IS NULL
-                    OR expiration_retry_at <= :now
-               )
-            """)
-                .setParameter("attemptId", attemptId)
-                .setParameter("now", now)
-                .setParameter("retryAt", retryAt)
-                .executeUpdate();
+        if (leaseUntil == null || !leaseUntil.isAfter(now)) {
+            throw new IllegalArgumentException(
+                    "Expiration claim lease must be after now"
+            );
+        }
 
-        entityManager.clear();
-        return updated == 1;
+        if (claimToken == null) {
+            throw new IllegalArgumentException(
+                    "Expiration claim token must not be null"
+            );
+        }
+
+        if (limit < 1) {
+            throw new IllegalArgumentException(
+                    "Expiration claim limit must be positive"
+            );
+        }
+
+        return repository.claimDuePendingAttemptIds(
+                now,
+                leaseUntil,
+                claimToken,
+                limit
+        );
     }
-
 
     private static RideOfferAttemptJpaEntity toEntity(RideOfferAttempt attempt) {
         RideRouteSnapshot snapshot = attempt.routeSnapshot();

@@ -50,6 +50,24 @@ public interface RideOfferAttemptRepository {
      * Schedules a retry for an overdue offer whose expiration processing failed.
      * The update only applies while the attempt remains pending and overdue.
      */
-    boolean scheduleExpirationRetry(UUID attemptId, Instant now, Instant retryAt);
+
+    boolean scheduleExpirationRetry(
+            UUID attemptId,
+            Instant now,
+            Instant retryAt,
+            UUID claimToken
+    );
+
+
+    /**
+     * Atomically claims a bounded batch of overdue delivered offers.
+     * Claimed offers remain unavailable until the lease expires.
+     */
+    List<UUID> claimDuePendingAttemptIds(
+            Instant now,
+            Instant leaseUntil,
+            UUID claimToken,
+            int limit
+    );
 
 }
