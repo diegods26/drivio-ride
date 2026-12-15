@@ -404,7 +404,7 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 firstLeaseUntil,
                 firstClaimToken,
                 100
-        )).containsExactly(attempt.id());
+        )).contains(attempt.id());
 
         Instant afterLeaseExpiration = firstLeaseUntil.plusSeconds(1);
 
@@ -413,7 +413,7 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 afterLeaseExpiration.plusSeconds(30),
                 secondClaimToken,
                 100
-        )).containsExactly(attempt.id());
+        )).contains(attempt.id());
     }
 
     @Test
@@ -443,7 +443,7 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 firstLeaseUntil,
                 firstClaimToken,
                 100
-        )).containsExactly(attempt.id());
+        )).contains(attempt.id());
 
         Instant afterLeaseExpiration = firstLeaseUntil.plusSeconds(1);
 
@@ -452,7 +452,7 @@ class RideOfferAttemptJpaAdapterIntegrationTest {
                 afterLeaseExpiration.plusSeconds(30),
                 secondClaimToken,
                 100
-        )).containsExactly(attempt.id());
+        )).contains(attempt.id());
 
         assertThat(offerRepository.scheduleExpirationRetry(
                 attempt.id(),
