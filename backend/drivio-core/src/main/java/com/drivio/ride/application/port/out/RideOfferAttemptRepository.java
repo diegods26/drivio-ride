@@ -2,6 +2,7 @@ package com.drivio.ride.application.port.out;
 
 import com.drivio.ride.domain.model.RideOfferAttempt;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -40,32 +41,28 @@ public interface RideOfferAttemptRepository {
     /** Atomically records a driver decline before the authoritative deadline. */
     boolean declineIfPendingAndUnexpired(UUID attemptId, UUID driverId, Instant respondedAt);
 
-    /** Atomically expires one delivered offer at or after its deadline. */
-    boolean expireIfDue(UUID attemptId, Instant expiredAt);
+    /** Atomically expires one delivered offer at or after its database deadline. */
+    boolean expireIfDue(UUID attemptId);
 
     /** Returns a bounded page of delivered offers whose response deadline has elapsed. */
     List<UUID> findDuePendingAttemptIds(Instant now, int limit);
 
     /**
      * Schedules a retry for an overdue offer whose expiration processing failed.
-     * The update only applies while the attempt remains pending and overdue.
+     * The update only applies while the attempt remains pending and its claim is valid.
      */
-
     boolean scheduleExpirationRetry(
             UUID attemptId,
-            Instant now,
-            Instant retryAt,
+            Duration backoff,
             UUID claimToken
     );
 
-
     /**
      * Atomically claims a bounded batch of overdue delivered offers.
-     * Claimed offers remain unavailable until the lease expires.
+     * PostgreSQL determines the claim and lease timestamps.
      */
     List<UUID> claimDuePendingAttemptIds(
-            Instant now,
-            Instant leaseUntil,
+            Duration leaseDuration,
             UUID claimToken,
             int limit
     );

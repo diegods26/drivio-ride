@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -193,23 +194,30 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
 
     @Override
     @Transactional
-    public boolean expireIfDue(UUID attemptId, Instant expiredAt) {
+    public boolean expireIfDue(UUID attemptId) {
+        if (attemptId == null) {
+            throw new IllegalArgumentException(
+                    "Offer attempt ID must not be null"
+            );
+        }
+
         int updated = entityManager.createNativeQuery("""
-                UPDATE ride_offer_attempts
-                   SET status = 'EXPIRED',
-                       responded_at = :expiredAt,
-                       expiration_retry_at = NULL,
-                       expiration_claimed_until = NULL,
-                       expiration_claim_token = NULL
-                 WHERE id = :attemptId
-                   AND status = 'PENDING'
-                   AND delivered_at IS NOT NULL
-                   AND expires_at <= :expiredAt
-                """)
+            UPDATE ride_offer_attempts
+               SET status = 'EXPIRED',
+                   responded_at = statement_timestamp(),
+                   expiration_retry_at = NULL,
+                   expiration_claimed_until = NULL,
+                   expiration_claim_token = NULL
+             WHERE id = :attemptId
+               AND status = 'PENDING'
+               AND delivered_at IS NOT NULL
+               AND expires_at <= statement_timestamp()
+            """)
                 .setParameter("attemptId", attemptId)
-                .setParameter("expiredAt", expiredAt)
                 .executeUpdate();
+
         entityManager.clear();
+
         return updated == 1;
     }
 
@@ -224,13 +232,18 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
     @Transactional
     public boolean scheduleExpirationRetry(
             UUID attemptId,
-            Instant now,
-            Instant retryAt,
+            Duration backoff,
             UUID claimToken
     ) {
-        if (retryAt == null || !retryAt.isAfter(now)) {
+        if (attemptId == null) {
             throw new IllegalArgumentException(
-                    "Expiration retry time must be after now"
+                    "Offer attempt ID must not be null"
+            );
+        }
+
+        if (backoff == null || backoff.isZero() || backoff.isNegative()) {
+            throw new IllegalArgumentException(
+                    "Expiration retry backoff must be positive"
             );
         }
 
@@ -242,8 +255,7 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
 
         return repository.scheduleExpirationRetry(
                 attemptId,
-                now,
-                retryAt,
+                backoff.toMillis(),
                 claimToken
         ) == 1;
     }
@@ -251,18 +263,15 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
     @Override
     @Transactional
     public List<UUID> claimDuePendingAttemptIds(
-            Instant now,
-            Instant leaseUntil,
+            Duration leaseDuration,
             UUID claimToken,
             int limit
     ) {
-        if (now == null) {
-            throw new IllegalArgumentException("Now must not be null");
-        }
-
-        if (leaseUntil == null || !leaseUntil.isAfter(now)) {
+        if (leaseDuration == null
+                || leaseDuration.isZero()
+                || leaseDuration.isNegative()) {
             throw new IllegalArgumentException(
-                    "Expiration claim lease must be after now"
+                    "Expiration claim lease must be positive"
             );
         }
 
@@ -279,9 +288,8 @@ public class RideOfferAttemptJpaAdapter implements RideOfferAttemptRepository {
         }
 
         return repository.claimDuePendingAttemptIds(
-                now,
-                leaseUntil,
                 claimToken,
+                leaseDuration.toMillis(),
                 limit
         );
     }

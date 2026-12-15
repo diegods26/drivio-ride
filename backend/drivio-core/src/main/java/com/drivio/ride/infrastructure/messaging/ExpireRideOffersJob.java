@@ -9,9 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,21 +25,22 @@ public class ExpireRideOffersJob {
             LoggerFactory.getLogger(ExpireRideOffersJob.class);
 
     private static final int BATCH_SIZE = 100;
-    private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(5);
-    private static final Duration CLAIM_LEASE = Duration.ofSeconds(30);
+
+    private static final Duration FAILURE_BACKOFF =
+            Duration.ofSeconds(5);
+
+    private static final Duration CLAIM_LEASE =
+            Duration.ofSeconds(30);
 
     private final RideOfferAttemptRepository attemptRepository;
     private final RespondToRideOfferService responseService;
-    private final Clock clock;
 
     public ExpireRideOffersJob(
             RideOfferAttemptRepository attemptRepository,
-            RespondToRideOfferService responseService,
-            Clock clock
+            RespondToRideOfferService responseService
     ) {
         this.attemptRepository = attemptRepository;
         this.responseService = responseService;
-        this.clock = clock;
     }
 
     @Scheduled(
@@ -49,23 +48,24 @@ public class ExpireRideOffersJob {
                     "${drivio.messaging.ride-offers.expiration-poll-interval:PT1S}"
     )
     public void expireDueOffers() {
-        Instant now = clock.instant();
-        Instant leaseUntil = now.plus(CLAIM_LEASE);
-
         UUID claimToken = UUID.randomUUID();
 
-        List<UUID> attemptIds = attemptRepository.claimDuePendingAttemptIds(
-                now,
-                leaseUntil,
-                claimToken,
-                BATCH_SIZE
-        );
+        List<UUID> attemptIds =
+                attemptRepository.claimDuePendingAttemptIds(
+                        CLAIM_LEASE,
+                        claimToken,
+                        BATCH_SIZE
+                );
 
         for (UUID attemptId : attemptIds) {
             try {
                 responseService.expire(attemptId);
             } catch (RuntimeException failure) {
-                scheduleRetry(attemptId, claimToken, failure);
+                scheduleRetry(
+                        attemptId,
+                        claimToken,
+                        failure
+                );
             }
         }
     }
@@ -75,22 +75,18 @@ public class ExpireRideOffersJob {
             UUID claimToken,
             RuntimeException failure
     ) {
-        Instant now = clock.instant();
-        Instant retryAt = now.plus(FAILURE_BACKOFF);
-
         try {
-            boolean scheduled = attemptRepository.scheduleExpirationRetry(
-                    attemptId,
-                    now,
-                    retryAt,
-                    claimToken
-            );
+            boolean scheduled =
+                    attemptRepository.scheduleExpirationRetry(
+                            attemptId,
+                            FAILURE_BACKOFF,
+                            claimToken
+                    );
 
             if (scheduled) {
                 log.warn(
-                        "Could not expire ride offer attempt {}. Retry scheduled at {}",
+                        "Could not expire ride offer attempt {}. Retry scheduled.",
                         attemptId,
-                        retryAt,
                         failure
                 );
             } else {

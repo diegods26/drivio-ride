@@ -111,10 +111,20 @@ public class RespondToRideOfferService implements RespondToRideOfferUseCase {
     /** Called by the expiration scheduler; the database deadline remains authoritative. */
     @Transactional
     public boolean expire(UUID offerAttemptId) {
+        if (!attemptRepository.expireIfDue(offerAttemptId)) {
+            return false;
+        }
+
         Instant now = clock.instant();
-        if (!attemptRepository.expireIfDue(offerAttemptId, now)) return false;
+
         RideOfferAttempt expired = findAttempt(offerAttemptId);
-        publishContinuationRequested(expired, now, "RESPONSE_WINDOW_EXPIRED");
+
+        publishContinuationRequested(
+                expired,
+                now,
+                "RESPONSE_WINDOW_EXPIRED"
+        );
+
         return true;
     }
 

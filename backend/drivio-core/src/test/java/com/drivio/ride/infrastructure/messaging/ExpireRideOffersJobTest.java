@@ -6,27 +6,24 @@ import com.drivio.ride.application.usecase.RespondToRideOfferService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class ExpireRideOffersJobTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-12-14T15:00:00Z");
+    private static final Duration CLAIM_LEASE =
+            Duration.ofSeconds(30);
 
-    private static final Instant LEASE_UNTIL =
-            NOW.plusSeconds(30);
+    private static final Duration FAILURE_BACKOFF =
+            Duration.ofSeconds(5);
 
-    private static final Instant RETRY_AT =
-            NOW.plusSeconds(5);
+    private static final int BATCH_SIZE = 100;
 
     @Test
     void shouldScheduleRetryWhenExpirationProcessingFails() {
@@ -39,10 +36,9 @@ class ExpireRideOffersJobTest {
         UUID attemptId = UUID.randomUUID();
 
         when(repository.claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 any(UUID.class),
-                eq(100)
+                eq(BATCH_SIZE)
         )).thenReturn(List.of(attemptId));
 
         when(responseService.expire(attemptId))
@@ -50,15 +46,13 @@ class ExpireRideOffersJobTest {
 
         when(repository.scheduleExpirationRetry(
                 eq(attemptId),
-                eq(NOW),
-                eq(RETRY_AT),
+                eq(FAILURE_BACKOFF),
                 any(UUID.class)
         )).thenReturn(true);
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                responseService
         );
 
         job.expireDueOffers();
@@ -67,16 +61,16 @@ class ExpireRideOffersJobTest {
                 ArgumentCaptor.forClass(UUID.class);
 
         verify(repository).claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 claimTokenCaptor.capture(),
-                eq(100)
+                eq(BATCH_SIZE)
         );
+
+        assertNotNull(claimTokenCaptor.getValue());
 
         verify(repository).scheduleExpirationRetry(
                 attemptId,
-                NOW,
-                RETRY_AT,
+                FAILURE_BACKOFF,
                 claimTokenCaptor.getValue()
         );
     }
@@ -93,10 +87,9 @@ class ExpireRideOffersJobTest {
         UUID successfulAttemptId = UUID.randomUUID();
 
         when(repository.claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 any(UUID.class),
-                eq(100)
+                eq(BATCH_SIZE)
         )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
 
         when(responseService.expire(failedAttemptId))
@@ -107,15 +100,13 @@ class ExpireRideOffersJobTest {
 
         when(repository.scheduleExpirationRetry(
                 eq(failedAttemptId),
-                eq(NOW),
-                eq(RETRY_AT),
+                eq(FAILURE_BACKOFF),
                 any(UUID.class)
         )).thenReturn(true);
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                responseService
         );
 
         job.expireDueOffers();
@@ -127,16 +118,14 @@ class ExpireRideOffersJobTest {
                 ArgumentCaptor.forClass(UUID.class);
 
         verify(repository).claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 claimTokenCaptor.capture(),
-                eq(100)
+                eq(BATCH_SIZE)
         );
 
         verify(repository).scheduleExpirationRetry(
                 failedAttemptId,
-                NOW,
-                RETRY_AT,
+                FAILURE_BACKOFF,
                 claimTokenCaptor.getValue()
         );
     }
@@ -153,10 +142,9 @@ class ExpireRideOffersJobTest {
         UUID successfulAttemptId = UUID.randomUUID();
 
         when(repository.claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 any(UUID.class),
-                eq(100)
+                eq(BATCH_SIZE)
         )).thenReturn(List.of(failedAttemptId, successfulAttemptId));
 
         when(responseService.expire(failedAttemptId))
@@ -164,8 +152,7 @@ class ExpireRideOffersJobTest {
 
         when(repository.scheduleExpirationRetry(
                 eq(failedAttemptId),
-                eq(NOW),
-                eq(RETRY_AT),
+                eq(FAILURE_BACKOFF),
                 any(UUID.class)
         )).thenThrow(new IllegalStateException("Database unavailable"));
 
@@ -174,8 +161,7 @@ class ExpireRideOffersJobTest {
 
         ExpireRideOffersJob job = new ExpireRideOffersJob(
                 repository,
-                responseService,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                responseService
         );
 
         job.expireDueOffers();
@@ -187,16 +173,14 @@ class ExpireRideOffersJobTest {
                 ArgumentCaptor.forClass(UUID.class);
 
         verify(repository).claimDuePendingAttemptIds(
-                eq(NOW),
-                eq(LEASE_UNTIL),
+                eq(CLAIM_LEASE),
                 claimTokenCaptor.capture(),
-                eq(100)
+                eq(BATCH_SIZE)
         );
 
         verify(repository).scheduleExpirationRetry(
                 failedAttemptId,
-                NOW,
-                RETRY_AT,
+                FAILURE_BACKOFF,
                 claimTokenCaptor.getValue()
         );
     }

@@ -186,10 +186,7 @@ class RideOfferAttemptRecoveryConcurrencyIntegrationTest {
             );
         }
 
-        return offerRepository.expireIfDue(
-                attemptId,
-                expirationTime
-        );
+        return offerRepository.expireIfDue(attemptId);
     }
 
     private RideOfferAttempt createAttempt(

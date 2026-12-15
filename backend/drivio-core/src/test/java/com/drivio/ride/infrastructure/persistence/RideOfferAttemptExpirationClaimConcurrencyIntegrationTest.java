@@ -26,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -131,8 +132,7 @@ class RideOfferAttemptExpirationClaimConcurrencyIntegrationTest {
 
                         List<UUID> claimedIds =
                                 offerRepository.claimDuePendingAttemptIds(
-                                        now,
-                                        leaseUntil,
+                                        Duration.ofSeconds(30),
                                         firstClaimToken,
                                         BATCH_SIZE
                                 );
@@ -156,8 +156,7 @@ class RideOfferAttemptExpirationClaimConcurrencyIntegrationTest {
             Future<List<UUID>> secondWorker = executor.submit(() ->
                     transactionTemplate.execute(status ->
                             offerRepository.claimDuePendingAttemptIds(
-                                    now.plusSeconds(1),
-                                    leaseUntil.plusSeconds(1),
+                                    Duration.ofSeconds(30),
                                     secondClaimToken,
                                     BATCH_SIZE
                             )
