@@ -52,57 +52,58 @@ public interface RideOfferAttemptJpaRepository extends JpaRepository<RideOfferAt
             @Param("deliveredAt") java.time.Instant deliveredAt,
             @Param("expiresAt") java.time.Instant expiresAt);
 
-
     @Query(value = """
     WITH candidates AS MATERIALIZED (
         SELECT id
           FROM ride_offer_attempts
          WHERE status = 'PENDING'
            AND delivered_at IS NOT NULL
-           AND expires_at <= :now
+           AND expires_at <= statement_timestamp()
            AND (
                 expiration_retry_at IS NULL
-                OR expiration_retry_at <= :now
+                OR expiration_retry_at <= statement_timestamp()
            )
            AND (
                 expiration_claimed_until IS NULL
-                OR expiration_claimed_until <= :now
+                OR expiration_claimed_until <= statement_timestamp()
            )
          ORDER BY COALESCE(expiration_retry_at, expires_at) ASC, id ASC
          LIMIT :batchLimit
          FOR UPDATE SKIP LOCKED
     )
     UPDATE ride_offer_attempts AS attempt
-       SET expiration_claimed_until = :leaseUntil,
+       SET expiration_claimed_until =
+               statement_timestamp()
+               + CAST(:leaseMillis AS BIGINT) * INTERVAL '1 millisecond',
            expiration_claim_token = :claimToken
       FROM candidates
      WHERE attempt.id = candidates.id
     RETURNING attempt.id
     """, nativeQuery = true)
     List<UUID> claimDuePendingAttemptIds(
-            @Param("now") Instant now,
-            @Param("leaseUntil") Instant leaseUntil,
             @Param("claimToken") UUID claimToken,
+            @Param("leaseMillis") long leaseMillis,
             @Param("batchLimit") int batchLimit
     );
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
-        UPDATE ride_offer_attempts
-           SET expiration_retry_at = :retryAt,
-               expiration_claimed_until = NULL,
-               expiration_claim_token = NULL
-         WHERE id = :attemptId
-           AND status = 'PENDING'
-           AND delivered_at IS NOT NULL
-           AND expires_at <= :now
-           AND expiration_claimed_until > :now
-           AND expiration_claim_token = :claimToken
-        """, nativeQuery = true)
+    UPDATE ride_offer_attempts
+       SET expiration_retry_at =
+               statement_timestamp()
+               + CAST(:backoffMillis AS BIGINT) * INTERVAL '1 millisecond',
+           expiration_claimed_until = NULL,
+           expiration_claim_token = NULL
+     WHERE id = :attemptId
+       AND status = 'PENDING'
+       AND delivered_at IS NOT NULL
+       AND expires_at <= statement_timestamp()
+       AND expiration_claimed_until > statement_timestamp()
+       AND expiration_claim_token = :claimToken
+    """, nativeQuery = true)
     int scheduleExpirationRetry(
             @Param("attemptId") UUID attemptId,
-            @Param("now") Instant now,
-            @Param("retryAt") Instant retryAt,
+            @Param("backoffMillis") long backoffMillis,
             @Param("claimToken") UUID claimToken
     );
 
