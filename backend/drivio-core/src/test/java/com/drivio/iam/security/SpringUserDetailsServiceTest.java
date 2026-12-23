@@ -4,6 +4,7 @@ import com.drivio.iam.application.port.out.UserRepository;
 import com.drivio.iam.domain.model.Role;
 import com.drivio.iam.domain.model.User;
 import com.drivio.iam.domain.valueobject.*;
+import com.drivio.iam.infrastructure.security.DrivioUserPrincipal;
 import com.drivio.iam.infrastructure.security.SpringUserDetailsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,14 @@ public class SpringUserDetailsServiceTest {
                 .extracting("authority")
                 .containsExactly("ROLE_PASSENGER");
 
+        assertThat(result)
+                .isInstanceOf(DrivioUserPrincipal.class);
+
+        DrivioUserPrincipal principal = (DrivioUserPrincipal) result;
+
+        assertThat(principal.userId())
+                .isEqualTo(user.id());
+
         verify(userRepository)
                 .findByEmail(any(Email.class));
     }
@@ -81,6 +90,31 @@ public class SpringUserDetailsServiceTest {
 
         assertThat(result.isEnabled())
                 .isFalse();
+    }
+
+    @Test
+    void shouldPreserveDriverIdentityAndRoleInPrincipal() {
+        User user = User.createDriver(
+                new FullName("Driver Test"),
+                new Email("driver@example.com"),
+                new Cpf("41134746059"),
+                new HashedPassword("hashed-password")
+        );
+
+        when(userRepository.findByEmail(any(Email.class)))
+                .thenReturn(Optional.of(user));
+
+        DrivioUserPrincipal result =
+                (DrivioUserPrincipal) service.loadUserByUsername("driver@example.com");
+
+        assertThat(result.userId()).isEqualTo(user.id());
+
+        assertThat(result.getUsername())
+                .isEqualTo("driver@example.com");
+
+        assertThat(result.getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_DRIVER");
     }
 
     private User createUser(boolean active) {

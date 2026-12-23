@@ -3,7 +3,6 @@ package com.drivio.iam.infrastructure.security;
 import com.drivio.iam.application.port.out.UserRepository;
 import com.drivio.iam.domain.model.User;
 import com.drivio.iam.domain.valueobject.Email;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -25,11 +24,6 @@ public class SpringUserDetailsService implements UserDetailsService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User Not Found"));
 
-        return org.springframework.security.core.userdetails.User
-                .withUsername(user.email().value())
-                .password(user.hashedPassword().value())
-                .disabled(!user.isActive())
-                .authorities(new SimpleGrantedAuthority("ROLE_" + user.role().name()))
-                .build();
+        return DrivioUserPrincipal.from(user);
     }
 }

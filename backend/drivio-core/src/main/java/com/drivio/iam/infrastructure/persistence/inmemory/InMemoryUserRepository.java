@@ -4,6 +4,7 @@ import com.drivio.iam.application.port.out.UserRepository;
 import com.drivio.iam.domain.model.User;
 import com.drivio.iam.domain.valueobject.Cpf;
 import com.drivio.iam.domain.valueobject.Email;
+import com.drivio.iam.domain.valueobject.UserId;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -32,6 +33,11 @@ public class InMemoryUserRepository implements UserRepository {
                 .stream()
                 .filter(user -> user.email().value().equals(email.value()))
                 .findFirst();
+    }
+
+    @Override
+    public Optional<User> findById(UserId userId) {
+        return Optional.ofNullable(users.get(userId.value()));
     }
 
     @Override
