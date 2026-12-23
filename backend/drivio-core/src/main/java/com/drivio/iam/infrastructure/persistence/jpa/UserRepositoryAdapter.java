@@ -4,6 +4,7 @@ import com.drivio.iam.application.port.out.UserRepository;
 import com.drivio.iam.domain.model.User;
 import com.drivio.iam.domain.valueobject.Cpf;
 import com.drivio.iam.domain.valueobject.Email;
+import com.drivio.iam.domain.valueobject.UserId;
 import com.drivio.iam.infrastructure.persistence.jpa.entity.UserJpaEntity;
 import com.drivio.iam.infrastructure.persistence.jpa.mapper.UserJpaMapper;
 import org.springframework.stereotype.Repository;
@@ -33,6 +34,13 @@ public class UserRepositoryAdapter implements UserRepository {
     public Optional<User> findByEmail(Email email) {
         return repository
                 .findByEmail(email.value())
+                .map(UserJpaMapper::toDomain);
+    }
+
+    @Override
+    public Optional<User> findById(UserId userId) {
+        return repository
+                .findById(userId.value())
                 .map(UserJpaMapper::toDomain);
     }
 
