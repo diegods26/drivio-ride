@@ -1,5 +1,6 @@
 package com.drivio.bootstrap.security;
 
+import com.drivio.iam.infrastructure.security.oauth2.DrivioJwtTokenCustomizer;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -102,12 +103,20 @@ public class AuthorizationServerConfig {
         return new JdbcRegisteredClientRepository(jdbcTemplate);
     }
 
+
     @Bean
     public OAuth2TokenGenerator<?> authorizationServerTokenGenerator(
             JWKSource<SecurityContext> jwkSource,
-            Clock clock
-    ) {
-        JwtGenerator jwtGenerator = new JwtGenerator(new NimbusJwtEncoder(jwkSource));
+            Clock clock,
+            DrivioJwtTokenCustomizer jwtTokenCustomizer
+    )
+    {
+        JwtGenerator jwtGenerator = new JwtGenerator(
+                new NimbusJwtEncoder(jwkSource)
+        );
+
+        jwtGenerator.setJwtCustomizer(jwtTokenCustomizer);
+
         PublicClientRefreshTokenGenerator publicClientRefreshTokenGenerator =
                 new PublicClientRefreshTokenGenerator(new SecureRandom(), clock);
 
@@ -117,6 +126,7 @@ public class AuthorizationServerConfig {
                 new OAuth2RefreshTokenGenerator()
         );
     }
+
 
     @Bean
     public ApplicationRunner registerMobileOAuth2Clients(

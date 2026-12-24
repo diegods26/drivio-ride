@@ -1,0 +1,242 @@
+diff --git a/backend/drivio-core/src/main/java/com/drivio/bootstrap/security/AuthorizationServerConfig.java b/backend/drivio-core/src/main/java/com/drivio/bootstrap/security/AuthorizationServerConfig.java
+index 49989df..59e2ee1 100644
+--- a/backend/drivio-core/src/main/java/com/drivio/bootstrap/security/AuthorizationServerConfig.java
++++ b/backend/drivio-core/src/main/java/com/drivio/bootstrap/security/AuthorizationServerConfig.java
+@@ -1,5 +1,9 @@
+ package com.drivio.bootstrap.security;
+ 
++import com.drivio.iam.infrastructure.security.DrivioUserPrincipal;
++import org.springframework.security.jackson.SecurityJacksonModules;
++import tools.jackson.databind.json.JsonMapper;
++import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+ import com.nimbusds.jose.jwk.JWKSet;
+ import com.nimbusds.jose.jwk.KeyUse;
+ import com.nimbusds.jose.jwk.RSAKey;
+@@ -135,7 +139,19 @@ public class AuthorizationServerConfig {
+             JdbcTemplate jdbcTemplate,
+             RegisteredClientRepository registeredClientRepository
+     ) {
+-        return new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
++        JsonMapper jsonMapper = JsonMapper.builder()
++                .addModules(SecurityJacksonModules.getModules(
++                        AuthorizationServerConfig.class.getClassLoader(),
++                        BasicPolymorphicTypeValidator.builder().allowIfSubType(DrivioUserPrincipal.class)))
++                .build();
++
++        JdbcOAuth2AuthorizationService service =
++                new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
++        service.setAuthorizationRowMapper(new JdbcOAuth2AuthorizationService.JsonMapperOAuth2AuthorizationRowMapper(
++                registeredClientRepository, jsonMapper));
++        service.setAuthorizationParametersMapper(
++                new JdbcOAuth2AuthorizationService.JsonMapperOAuth2AuthorizationParametersMapper(jsonMapper));
++        return service;
+     }
+ 
+     @Bean
+diff --git a/backend/drivio-core/src/main/java/com/drivio/iam/infrastructure/security/DrivioUserPrincipal.java b/backend/drivio-core/src/main/java/com/drivio/iam/infrastructure/security/DrivioUserPrincipal.java
+index e17240b..7a5be4c 100644
+--- a/backend/drivio-core/src/main/java/com/drivio/iam/infrastructure/security/DrivioUserPrincipal.java
++++ b/backend/drivio-core/src/main/java/com/drivio/iam/infrastructure/security/DrivioUserPrincipal.java
+@@ -1,7 +1,13 @@
+ package com.drivio.iam.infrastructure.security;
+ 
++import com.drivio.iam.domain.model.Role;
+ import com.drivio.iam.domain.model.User;
+ import com.drivio.iam.domain.valueobject.UserId;
++import com.fasterxml.jackson.annotation.JsonAutoDetect;
++import com.fasterxml.jackson.annotation.JsonCreator;
++import com.fasterxml.jackson.annotation.JsonProperty;
++import com.fasterxml.jackson.annotation.JsonTypeInfo;
++import org.springframework.security.core.CredentialsContainer;
+ import org.springframework.security.core.GrantedAuthority;
+ import org.springframework.security.core.authority.SimpleGrantedAuthority;
+ import org.springframework.security.core.userdetails.UserDetails;
+@@ -10,26 +16,41 @@ import java.util.Collection;
+ import java.util.List;
+ import java.util.Objects;
+ 
+-public final class DrivioUserPrincipal implements UserDetails {
++// Persisted inside oauth2_authorization: the password hash must never be serialized.
++@JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)
++@JsonAutoDetect(
++        fieldVisibility = JsonAutoDetect.Visibility.NONE,
++        getterVisibility = JsonAutoDetect.Visibility.NONE,
++        isGetterVisibility = JsonAutoDetect.Visibility.NONE
++)
++public final class DrivioUserPrincipal implements UserDetails, CredentialsContainer {
+ 
++    @JsonProperty("userId")
+     private final UserId userId;
++    @JsonProperty("username")
+     private final String username;
+-    private final String password;
++    @JsonProperty("enabled")
+     private final boolean enabled;
+-    private final Collection<? extends GrantedAuthority> authorities;
+-
+-    private DrivioUserPrincipal(
+-            UserId userId,
+-            String username,
+-            String password,
+-            boolean enabled,
+-            Collection<? extends GrantedAuthority> authorities
+-    ) {
++    @JsonProperty("role")
++    private final Role role;
++    private String password;
++
++    private DrivioUserPrincipal(UserId userId, String username, String password, boolean enabled, Role role) {
+         this.userId = Objects.requireNonNull(userId);
+         this.username = Objects.requireNonNull(username);
+-        this.password = Objects.requireNonNull(password);
++        this.password = password;
+         this.enabled = enabled;
+-        this.authorities = List.copyOf(authorities);
++        this.role = Objects.requireNonNull(role);
++    }
++
++    @JsonCreator
++    private static DrivioUserPrincipal restore(
++            @JsonProperty("userId") UserId userId,
++            @JsonProperty("username") String username,
++            @JsonProperty("enabled") boolean enabled,
++            @JsonProperty("role") Role role
++    ) {
++        return new DrivioUserPrincipal(userId, username, null, enabled, role);
+     }
+ 
+     public static DrivioUserPrincipal from(User user) {
+@@ -40,7 +61,7 @@ public final class DrivioUserPrincipal implements UserDetails {
+                 user.email().value(),
+                 user.hashedPassword().value(),
+                 user.isActive(),
+-                List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()))
++                user.role()
+         );
+     }
+ 
+@@ -50,7 +71,12 @@ public final class DrivioUserPrincipal implements UserDetails {
+ 
+     @Override
+     public Collection<? extends GrantedAuthority> getAuthorities() {
+-        return authorities;
++        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
++    }
++
++    @Override
++    public void eraseCredentials() {
++        password = null;
+     }
+ 
+     @Override
+diff --git a/backend/drivio-core/src/test/java/com/drivio/bootstrap/security/AuthorizationServerIntegrationTest.java b/backend/drivio-core/src/test/java/com/drivio/bootstrap/security/AuthorizationServerIntegrationTest.java
+index f39bbb5..4662f80 100644
+--- a/backend/drivio-core/src/test/java/com/drivio/bootstrap/security/AuthorizationServerIntegrationTest.java
++++ b/backend/drivio-core/src/test/java/com/drivio/bootstrap/security/AuthorizationServerIntegrationTest.java
+@@ -1,10 +1,19 @@
+ package com.drivio.bootstrap.security;
+ 
++import com.drivio.iam.application.port.out.UserRepository;
++import com.drivio.iam.domain.model.User;
++import com.drivio.iam.domain.valueobject.Cpf;
++import com.drivio.iam.domain.valueobject.Email;
++import com.drivio.iam.domain.valueobject.FullName;
++import com.drivio.iam.domain.valueobject.HashedPassword;
++import org.junit.jupiter.api.BeforeEach;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.boot.test.context.SpringBootTest;
+ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
++import org.springframework.security.test.context.support.TestExecutionEvent;
+ import org.springframework.security.test.context.support.WithMockUser;
++import org.springframework.security.test.context.support.WithUserDetails;
+ import org.springframework.http.MediaType;
+ import org.springframework.test.web.servlet.MockMvc;
+ import org.springframework.test.web.servlet.MvcResult;
+@@ -37,6 +46,23 @@ class AuthorizationServerIntegrationTest {
+     @Autowired
+     private MockMvc mockMvc;
+ 
++    @Autowired
++    private UserRepository userRepository;
++
++    @BeforeEach
++    void createUsers() {
++        if (userRepository.findByEmail(new Email("passenger@example.com")).isEmpty()) {
++            userRepository.save(User.create(
++                    new FullName("Test Passenger"), new Email("passenger@example.com"),
++                    new Cpf("39053344705"), new HashedPassword("encoded-password")));
++        }
++        if (userRepository.findByEmail(new Email("driver@example.com")).isEmpty()) {
++            userRepository.save(User.createDriver(
++                    new FullName("Test Driver"), new Email("driver@example.com"),
++                    new Cpf("15350946056"), new HashedPassword("encoded-password")));
++        }
++    }
++
+     @Test
+     void shouldRenderBrowserLoginPageForAuthorizationCodeFlow() throws Exception {
+         mockMvc.perform(get("/login"))
+@@ -86,7 +112,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
++    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldAuthorizePassengerWithPkceAndIssueRefreshToken() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "passenger-state");
+@@ -108,7 +134,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
++    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldRejectAuthorizationCodeExchangeWithoutPkceVerifier() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+         String authorizationCode = authorize(
+@@ -126,7 +152,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "driver@example.com", roles = "DRIVER")
++    @WithUserDetails(value = "driver@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldAuthorizeDriverUsingItsOwnRedirectUri() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+ 
+@@ -143,7 +169,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "driver@example.com", roles = "DRIVER")
++    @WithUserDetails(value = "driver@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldIssueRefreshTokenToDriverPublicClient() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+         String authorizationCode = authorize(DRIVER_CLIENT_ID, DRIVER_REDIRECT_URI, pkce, "driver-refresh-state");
+@@ -161,7 +187,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
++    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldRejectRefreshTokenUsedByDifferentMobileClient() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "cross-client-state");
+@@ -186,7 +212,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
++    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldRotateRefreshTokenAndRejectItsReuse() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "rotation-state");
+@@ -221,7 +247,7 @@ class AuthorizationServerIntegrationTest {
+     }
+ 
+     @Test
+-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
++    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+     void shouldRejectRedirectUriRegisteredForAnotherMobileApplication() throws Exception {
+         PkceChallenge pkce = createPkceChallenge();
+ 
