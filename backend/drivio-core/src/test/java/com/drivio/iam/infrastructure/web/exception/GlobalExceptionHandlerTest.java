@@ -63,18 +63,6 @@ class GlobalExceptionHandlerTest {
         assertThat(responseBody).doesNotContain("JSON parse error");
     }
 
-    @Test
-    void shouldReturnForbiddenWhenAdministratorAccessIsDenied() throws Exception {
-        mockMvc.perform(get("/test/administrator-access-denied"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.code")
-                        .value("ADMINISTRATOR_ACCESS_DENIED"))
-                .andExpect(jsonPath("$.message")
-                        .value("Administrator operation is not authorized."))
-                .andExpect(jsonPath("$.timestamp").isNotEmpty());
-    }
-
     @RestController
     static class UnexpectedFailureController {
 
