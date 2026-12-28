@@ -29,6 +29,7 @@ import java.util.Base64;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -358,6 +359,30 @@ class AuthorizationServerIntegrationTest {
         assertThat(accessToken).isNotBlank();
 
         return accessToken;
+    }
+
+
+    @Test
+    @WithUserDetails(
+            value = "admin@example.com",
+            setupBefore = TestExecutionEvent.TEST_EXECUTION
+    )
+    void shouldAuthorizeAdminUsingAccessTokenIssuedByAuthorizationServer() throws Exception {
+        String accessToken = issueAccessToken(
+                PASSENGER_CLIENT_ID,
+                PASSENGER_REDIRECT_URI,
+                "admin-authorization-state"
+        );
+
+        Jwt jwt = jwtDecoder.decode(accessToken);
+
+        assertThat(jwt.getClaimAsStringList("roles"))
+                .containsExactly("ADMIN");
+
+        mockMvc.perform(get("/api/v1/admin/audit")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andDo(print())
+                .andExpect(status().isOk());
     }
 
     private String authorize(String clientId, String redirectUri, PkceChallenge pkce, String state) throws Exception {
