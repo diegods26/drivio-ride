@@ -1,6 +1,5 @@
 package com.drivio.driver.infrastructure.web;
 
-import com.drivio.driver.domain.exception.AdministratorAccessDeniedException;
 import com.drivio.driver.domain.exception.DriverAccessDeniedException;
 import com.drivio.iam.infrastructure.web.response.ErrorResponse;
 import org.springframework.http.HttpStatus;
@@ -13,7 +12,7 @@ import java.time.Instant;
 @RestControllerAdvice(basePackageClasses = DriverExceptionHandler.class)
 public class DriverExceptionHandler {
 
-    @ExceptionHandler({DriverAccessDeniedException.class, AdministratorAccessDeniedException.class})
+    @ExceptionHandler(DriverAccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied() {
         ErrorResponse response = new ErrorResponse(
                 HttpStatus.FORBIDDEN.value(),
