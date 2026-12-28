@@ -1,6 +1,5 @@
 package com.drivio.iam.infrastructure.web.exception;
 
-import com.drivio.driver.domain.exception.AdministratorAccessDeniedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -73,11 +72,6 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping("/test/malformed-json")
         void malformedJson(@RequestBody Payload payload) {
-        }
-
-        @GetMapping("/test/administrator-access-denied")
-        String administratorAccessDenied() {
-            throw new AdministratorAccessDeniedException();
         }
     }
 
