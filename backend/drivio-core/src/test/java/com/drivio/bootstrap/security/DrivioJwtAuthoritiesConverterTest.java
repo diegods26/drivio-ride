@@ -101,6 +101,8 @@ class DrivioJwtAuthoritiesConverterTest {
 
         assertThat(authorityNames(authorities))
                 .containsExactly("ROLE_ADMIN");
+
+        assertThat(authorities).hasSize(1);
     }
 
     private Jwt createJwt(List<?> roles) {
