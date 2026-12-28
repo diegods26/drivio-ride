@@ -1,16 +1,16 @@
 package com.drivio.bootstrap.security;
 
 import com.drivio.iam.application.port.out.UserRepository;
+import com.drivio.iam.domain.model.Role;
 import com.drivio.iam.domain.model.User;
-import com.drivio.iam.domain.valueobject.Cpf;
-import com.drivio.iam.domain.valueobject.Email;
-import com.drivio.iam.domain.valueobject.FullName;
-import com.drivio.iam.domain.valueobject.HashedPassword;
+import com.drivio.iam.domain.valueobject.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.context.support.TestExecutionEvent;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.security.test.context.support.WithUserDetails;
@@ -23,6 +23,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +50,9 @@ class AuthorizationServerIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private JwtDecoder jwtDecoder;
+
     @BeforeEach
     void createUsers() {
         if (userRepository.findByEmail(new Email("passenger@example.com")).isEmpty()) {
@@ -56,10 +60,27 @@ class AuthorizationServerIntegrationTest {
                     new FullName("Test Passenger"), new Email("passenger@example.com"),
                     new Cpf("39053344705"), new HashedPassword("encoded-password")));
         }
+
         if (userRepository.findByEmail(new Email("driver@example.com")).isEmpty()) {
             userRepository.save(User.createDriver(
                     new FullName("Test Driver"), new Email("driver@example.com"),
                     new Cpf("15350946056"), new HashedPassword("encoded-password")));
+        }
+
+        if (userRepository.findByEmail(new Email("admin@example.com")).isEmpty()) {
+            Instant now = Instant.now();
+
+            userRepository.save(User.restore(
+                    UserId.generate(),
+                    new FullName("Test Admin"),
+                    new Email("admin@example.com"),
+                    new Cpf("11144477735"),
+                    new HashedPassword("encoded-password"),
+                    Role.ADMIN,
+                    true,
+                    now,
+                    now
+            ));
         }
     }
 
@@ -276,6 +297,67 @@ class AuthorizationServerIntegrationTest {
                         .param("code_verifier", "wrong-verifier")
                         .param("drivio_public_client_refresh_token_grant", "x"))
                 .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @WithUserDetails(
+            value = "passenger@example.com",
+            setupBefore = TestExecutionEvent.TEST_EXECUTION
+    )
+    void shouldForbidPassengerUsingRealAccessTokenOnAdminEndpoint() throws Exception {
+        String accessToken = issueAccessToken(
+                PASSENGER_CLIENT_ID,
+                PASSENGER_REDIRECT_URI,
+                "passenger-authorization-state"
+        );
+
+        Jwt jwt = jwtDecoder.decode(accessToken);
+
+        assertThat(jwt.getClaimAsStringList("roles"))
+                .containsExactly("PASSENGER");
+
+        mockMvc.perform(get("/api/v1/admin/audit")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
+    private String issueAccessToken(
+            String clientId,
+            String redirectUri,
+            String state
+    ) throws Exception {
+
+        PkceChallenge pkce = createPkceChallenge();
+
+        String authorizationCode = authorize(
+                clientId,
+                redirectUri,
+                pkce,
+                state
+        );
+
+        String tokenResponse = mockMvc.perform(post("/oauth2/token")
+                        .param("grant_type", "authorization_code")
+                        .param("client_id", clientId)
+                        .param("redirect_uri", redirectUri)
+                        .param("code", authorizationCode)
+                        .param("code_verifier", pkce.verifier()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String accessToken = extractJsonString(
+                tokenResponse,
+                "access_token"
+        );
+
+        assertThat(accessToken).isNotBlank();
+
+        return accessToken;
     }
 
     private String authorize(String clientId, String redirectUri, PkceChallenge pkce, String state) throws Exception {
