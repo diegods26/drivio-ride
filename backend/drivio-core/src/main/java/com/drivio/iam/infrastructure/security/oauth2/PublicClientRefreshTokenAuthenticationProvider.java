@@ -7,6 +7,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
@@ -43,19 +44,12 @@ public final class PublicClientRefreshTokenAuthenticationProvider implements Aut
 
     @Override
     public Authentication authenticate(Authentication authentication) {
-        if (!(authentication instanceof OAuth2ClientAuthenticationToken clientAuthentication)) {
+        if (!(authentication instanceof PublicClientRefreshTokenAuthenticationToken clientAuthentication)) {
             return null;
         }
 
-        if (!ClientAuthenticationMethod.NONE.equals(clientAuthentication.getClientAuthenticationMethod())) {
-            return null;
-        }
-
-        Object refreshTokenParameter = clientAuthentication.getAdditionalParameters()
-                .get(PublicClientRefreshTokenAuthenticationConverter.REFRESH_TOKEN_GRANT_MARKER);
-        if (!(refreshTokenParameter instanceof String refreshToken) || refreshToken.isBlank()) {
-            return null;
-        }
+        String refreshToken = (String) clientAuthentication.getAdditionalParameters()
+                .get(OAuth2ParameterNames.REFRESH_TOKEN);
 
         String clientId = clientAuthentication.getPrincipal().toString();
         RegisteredClient registeredClient = registeredClientRepository.findByClientId(clientId);
@@ -82,7 +76,7 @@ public final class PublicClientRefreshTokenAuthenticationProvider implements Aut
 
     @Override
     public boolean supports(Class<?> authentication) {
-        return OAuth2ClientAuthenticationToken.class.isAssignableFrom(authentication);
+        return PublicClientRefreshTokenAuthenticationToken.class.isAssignableFrom(authentication);
     }
 
     private static OAuth2AuthenticationException invalidClient() {

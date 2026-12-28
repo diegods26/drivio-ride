@@ -262,6 +262,22 @@ class AuthorizationServerIntegrationTest {
                 .andExpect(status().is4xxClientError());
     }
 
+    @Test
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
+    void shouldNotSkipPkceWhenRefreshMarkerIsInjected() throws Exception {
+        PkceChallenge pkce = createPkceChallenge();
+        String code = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "marker-state");
+
+        mockMvc.perform(post("/oauth2/token")
+                        .param("grant_type", "authorization_code")
+                        .param("client_id", PASSENGER_CLIENT_ID)
+                        .param("redirect_uri", PASSENGER_REDIRECT_URI)
+                        .param("code", code)
+                        .param("code_verifier", "wrong-verifier")
+                        .param("drivio_public_client_refresh_token_grant", "x"))
+                .andExpect(status().is4xxClientError());
+    }
+
     private String authorize(String clientId, String redirectUri, PkceChallenge pkce, String state) throws Exception {
         MvcResult result = mockMvc.perform(get("/oauth2/authorize")
                         .queryParam("response_type", "code")
