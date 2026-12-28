@@ -1,7 +1,13 @@
 package com.drivio.iam.infrastructure.security;
 
+import com.drivio.iam.domain.model.Role;
 import com.drivio.iam.domain.model.User;
 import com.drivio.iam.domain.valueobject.UserId;
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -10,26 +16,41 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
-public final class DrivioUserPrincipal implements UserDetails {
+// Persisted inside oauth2_authorization: the password hash must never be serialized.
+@JsonTypeInfo(use = JsonTypeInfo.Id.CLASS)
+@JsonAutoDetect(
+        fieldVisibility = JsonAutoDetect.Visibility.NONE,
+        getterVisibility = JsonAutoDetect.Visibility.NONE,
+        isGetterVisibility = JsonAutoDetect.Visibility.NONE
+)
+public final class DrivioUserPrincipal implements UserDetails, CredentialsContainer {
 
+    @JsonProperty("userId")
     private final UserId userId;
+    @JsonProperty("username")
     private final String username;
-    private final String password;
+    @JsonProperty("enabled")
     private final boolean enabled;
-    private final Collection<? extends GrantedAuthority> authorities;
+    @JsonProperty("role")
+    private final Role role;
+    private String password;
 
-    private DrivioUserPrincipal(
-            UserId userId,
-            String username,
-            String password,
-            boolean enabled,
-            Collection<? extends GrantedAuthority> authorities
-    ) {
+    private DrivioUserPrincipal(UserId userId, String username, String password, boolean enabled, Role role) {
         this.userId = Objects.requireNonNull(userId);
         this.username = Objects.requireNonNull(username);
-        this.password = Objects.requireNonNull(password);
+        this.password = password;
         this.enabled = enabled;
-        this.authorities = List.copyOf(authorities);
+        this.role = Objects.requireNonNull(role);
+    }
+
+    @JsonCreator
+    private static DrivioUserPrincipal restore(
+            @JsonProperty("userId") UserId userId,
+            @JsonProperty("username") String username,
+            @JsonProperty("enabled") boolean enabled,
+            @JsonProperty("role") Role role
+    ) {
+        return new DrivioUserPrincipal(userId, username, null, enabled, role);
     }
 
     public static DrivioUserPrincipal from(User user) {
@@ -40,7 +61,7 @@ public final class DrivioUserPrincipal implements UserDetails {
                 user.email().value(),
                 user.hashedPassword().value(),
                 user.isActive(),
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()))
+                user.role()
         );
     }
 
@@ -50,7 +71,12 @@ public final class DrivioUserPrincipal implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return authorities;
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
+    }
+
+    @Override
+    public void eraseCredentials() {
+        password = null;
     }
 
     @Override

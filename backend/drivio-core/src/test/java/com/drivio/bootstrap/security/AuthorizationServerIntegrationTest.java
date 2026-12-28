@@ -1,10 +1,19 @@
 package com.drivio.bootstrap.security;
 
+import com.drivio.iam.application.port.out.UserRepository;
+import com.drivio.iam.domain.model.User;
+import com.drivio.iam.domain.valueobject.Cpf;
+import com.drivio.iam.domain.valueobject.Email;
+import com.drivio.iam.domain.valueobject.FullName;
+import com.drivio.iam.domain.valueobject.HashedPassword;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.TestExecutionEvent;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -36,6 +45,23 @@ class AuthorizationServerIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @BeforeEach
+    void createUsers() {
+        if (userRepository.findByEmail(new Email("passenger@example.com")).isEmpty()) {
+            userRepository.save(User.create(
+                    new FullName("Test Passenger"), new Email("passenger@example.com"),
+                    new Cpf("39053344705"), new HashedPassword("encoded-password")));
+        }
+        if (userRepository.findByEmail(new Email("driver@example.com")).isEmpty()) {
+            userRepository.save(User.createDriver(
+                    new FullName("Test Driver"), new Email("driver@example.com"),
+                    new Cpf("15350946056"), new HashedPassword("encoded-password")));
+        }
+    }
 
     @Test
     void shouldRenderBrowserLoginPageForAuthorizationCodeFlow() throws Exception {
@@ -86,7 +112,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldAuthorizePassengerWithPkceAndIssueRefreshToken() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "passenger-state");
@@ -108,7 +134,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldRejectAuthorizationCodeExchangeWithoutPkceVerifier() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
         String authorizationCode = authorize(
@@ -126,7 +152,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "driver@example.com", roles = "DRIVER")
+    @WithUserDetails(value = "driver@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldAuthorizeDriverUsingItsOwnRedirectUri() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
 
@@ -143,7 +169,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "driver@example.com", roles = "DRIVER")
+    @WithUserDetails(value = "driver@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldIssueRefreshTokenToDriverPublicClient() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
         String authorizationCode = authorize(DRIVER_CLIENT_ID, DRIVER_REDIRECT_URI, pkce, "driver-refresh-state");
@@ -161,7 +187,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldRejectRefreshTokenUsedByDifferentMobileClient() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "cross-client-state");
@@ -186,7 +212,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldRotateRefreshTokenAndRejectItsReuse() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
         String authorizationCode = authorize(PASSENGER_CLIENT_ID, PASSENGER_REDIRECT_URI, pkce, "rotation-state");
@@ -221,7 +247,7 @@ class AuthorizationServerIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "passenger@example.com", roles = "PASSENGER")
+    @WithUserDetails(value = "passenger@example.com", setupBefore = TestExecutionEvent.TEST_EXECUTION)
     void shouldRejectRedirectUriRegisteredForAnotherMobileApplication() throws Exception {
         PkceChallenge pkce = createPkceChallenge();
 

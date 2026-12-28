@@ -1,5 +1,6 @@
 package com.drivio.bootstrap.security;
 
+import com.drivio.iam.infrastructure.security.DrivioUserPrincipal;
 import com.drivio.iam.infrastructure.security.oauth2.DrivioJwtTokenCustomizer;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
@@ -22,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
+import org.springframework.security.jackson.SecurityJacksonModules;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -41,6 +43,8 @@ import org.springframework.security.oauth2.server.authorization.settings.TokenSe
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -145,7 +149,35 @@ public class AuthorizationServerConfig {
             JdbcTemplate jdbcTemplate,
             RegisteredClientRepository registeredClientRepository
     ) {
-        return new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
+        JsonMapper jsonMapper = JsonMapper.builder()
+                .addModules(SecurityJacksonModules.getModules(
+                        AuthorizationServerConfig.class.getClassLoader(),
+                        BasicPolymorphicTypeValidator.builder()
+                                .allowIfSubType(DrivioUserPrincipal.class)
+                                .allowIfSubType("java.util.ImmutableCollections$")
+                ))
+                .build();
+
+        JdbcOAuth2AuthorizationService service =
+                new JdbcOAuth2AuthorizationService(
+                        jdbcTemplate,
+                        registeredClientRepository
+                );
+
+        service.setAuthorizationRowMapper(
+                new JdbcOAuth2AuthorizationService.JsonMapperOAuth2AuthorizationRowMapper(
+                        registeredClientRepository,
+                        jsonMapper
+                )
+        );
+
+        service.setAuthorizationParametersMapper(
+                new JdbcOAuth2AuthorizationService.JsonMapperOAuth2AuthorizationParametersMapper(
+                        jsonMapper
+                )
+        );
+
+        return service;
     }
 
     @Bean
