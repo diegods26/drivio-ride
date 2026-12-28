@@ -381,7 +381,6 @@ class AuthorizationServerIntegrationTest {
 
         mockMvc.perform(get("/api/v1/admin/audit")
                         .header("Authorization", "Bearer " + accessToken))
-                .andDo(print())
                 .andExpect(status().isOk());
     }
 
