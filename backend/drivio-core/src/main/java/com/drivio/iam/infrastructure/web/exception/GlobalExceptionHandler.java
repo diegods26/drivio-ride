@@ -1,5 +1,6 @@
 package com.drivio.iam.infrastructure.web.exception;
 
+import com.drivio.driver.domain.exception.AdministratorAccessDeniedException;
 import com.drivio.iam.domain.exception.CpfAlreadyExistsException;
 import com.drivio.iam.domain.exception.EmailAlreadyExistsException;
 import com.drivio.iam.domain.exception.InvalidCpfException;
@@ -110,6 +111,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpectedException(Exception exception) {
         LOGGER.error("Unhandled exception while processing HTTP request", exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", INTERNAL_ERROR_MESSAGE);
+    }
+
+    @ExceptionHandler(AdministratorAccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAdministratorAccessDenied(
+            AdministratorAccessDeniedException exception
+    ) {
+        return response(
+                HttpStatus.FORBIDDEN,
+                "ADMINISTRATOR_ACCESS_DENIED",
+                "Administrator operation is not authorized."
+        );
     }
 
     private ResponseEntity<ErrorResponse> response(HttpStatus status, String code, String message) {

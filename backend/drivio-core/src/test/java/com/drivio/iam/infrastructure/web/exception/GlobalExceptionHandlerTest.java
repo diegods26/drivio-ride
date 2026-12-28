@@ -1,5 +1,6 @@
 package com.drivio.iam.infrastructure.web.exception;
 
+import com.drivio.driver.domain.exception.AdministratorAccessDeniedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -62,6 +63,18 @@ class GlobalExceptionHandlerTest {
         assertThat(responseBody).doesNotContain("JSON parse error");
     }
 
+    @Test
+    void shouldReturnForbiddenWhenAdministratorAccessIsDenied() throws Exception {
+        mockMvc.perform(get("/test/administrator-access-denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code")
+                        .value("ADMINISTRATOR_ACCESS_DENIED"))
+                .andExpect(jsonPath("$.message")
+                        .value("Administrator operation is not authorized."))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+    }
+
     @RestController
     static class UnexpectedFailureController {
 
@@ -72,6 +85,11 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping("/test/malformed-json")
         void malformedJson(@RequestBody Payload payload) {
+        }
+
+        @GetMapping("/test/administrator-access-denied")
+        String administratorAccessDenied() {
+            throw new AdministratorAccessDeniedException();
         }
     }
 
