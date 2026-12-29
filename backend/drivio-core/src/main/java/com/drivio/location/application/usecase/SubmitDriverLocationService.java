@@ -1,3 +1,4 @@
+
 package com.drivio.location.application.usecase;
 
 import com.drivio.location.application.dto.DriverLocationUpdate;
@@ -9,8 +10,8 @@ import com.drivio.location.application.port.out.DriverLocationRateLimiter;
 import com.drivio.location.application.port.out.DriverLocationStore;
 import com.drivio.location.domain.model.DriverLocation;
 import com.drivio.location.domain.policy.LocationFreshnessPolicy;
-import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -19,7 +20,8 @@ import java.time.Instant;
 @Service
 public class SubmitDriverLocationService implements SubmitDriverLocationUseCase {
 
-    private static final Duration MINIMUM_UPDATE_INTERVAL = Duration.ofSeconds(1);
+    private static final Duration MINIMUM_UPDATE_INTERVAL =
+            Duration.ofSeconds(1);
 
     private final CurrentOnlineDriverProvider currentOnlineDriverProvider;
     private final DriverLocationStore locationStore;
@@ -63,16 +65,29 @@ public class SubmitDriverLocationService implements SubmitDriverLocationUseCase 
     }
 
     @Override
-    public Instant submit(String authenticatedSubject, SubmitDriverLocationCommand command) {
+    public Instant submit(
+            String authenticatedSubject,
+            SubmitDriverLocationCommand command
+    ) {
         Instant now = clock.instant();
+
         if (!freshnessPolicy.isAcceptable(command.recordedAt(), now)) {
-            throw new LocationUpdateRejectedException("Location timestamp is stale or in the future");
+            throw new LocationUpdateRejectedException(
+                    "Location timestamp is stale or in the future"
+            );
         }
 
-        var driverId = currentOnlineDriverProvider.requireCurrentOnlineDriver(authenticatedSubject);
+        var driverId =
+                currentOnlineDriverProvider.requireCurrentOnlineDriver(
+                        authenticatedSubject
+                );
+
         if (!rateLimiter.tryAcquire(driverId, updateInterval)) {
-            throw new LocationUpdateRejectedException("Location update rate exceeded");
+            throw new LocationUpdateRejectedException(
+                    "Location update rate exceeded"
+            );
         }
+
         DriverLocation location = new DriverLocation(
                 driverId,
                 command.latitude(),
@@ -81,6 +96,7 @@ public class SubmitDriverLocationService implements SubmitDriverLocationUseCase 
                 command.heading(),
                 command.recordedAt()
         );
+
         DriverLocationUpdate update = new DriverLocationUpdate(
                 location.driverId(),
                 location.latitude(),
@@ -90,7 +106,14 @@ public class SubmitDriverLocationService implements SubmitDriverLocationUseCase 
                 location.recordedAt()
         );
 
-        locationStore.save(update);
+        boolean saved = locationStore.save(update);
+
+        if (!saved) {
+            throw new LocationUpdateRejectedException(
+                    "Location update is older than the latest stored update"
+            );
+        }
+
         return location.recordedAt();
     }
 }
