@@ -4,5 +4,5 @@ import com.drivio.location.application.dto.DriverLocationUpdate;
 
 public interface DriverLocationStore {
 
-    void save(DriverLocationUpdate location);
+    boolean save(DriverLocationUpdate location);
 }
