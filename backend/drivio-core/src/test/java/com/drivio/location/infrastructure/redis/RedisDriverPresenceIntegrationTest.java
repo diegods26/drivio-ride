@@ -271,6 +271,119 @@ class RedisDriverPresenceIntegrationTest {
         )).isNull();
     }
 
+    @Test
+    void shouldNotConsiderDriverPresentWhenSessionKeyWasDeleted() {
+        UUID driverId = UUID.randomUUID();
+        DriverPresenceSession session = newSession(driverId);
+
+        assertThat(presenceStore.register(session, SESSION_TTL))
+                .isTrue();
+
+        String sessionKey =
+                RedisDriverPresenceStore.sessionKey(session.sessionId());
+
+        redisTemplate.delete(sessionKey);
+
+        assertThat(presenceStore.hasActiveSession(
+                driverId,
+                Instant.now()
+        )).isFalse();
+
+        assertThat(redisTemplate.opsForZSet().score(
+                RedisDriverPresenceStore.driverSessionsKey(driverId),
+                session.sessionId()
+        )).isNull();
+    }
+
+    @Test
+    void shouldKeepDriverPresentWhenOneOfMultipleSessionKeysIsDeleted() {
+        UUID driverId = UUID.randomUUID();
+
+        DriverPresenceSession firstSession = newSession(driverId);
+        DriverPresenceSession secondSession = newSession(driverId);
+
+        assertThat(presenceStore.register(firstSession, SESSION_TTL))
+                .isTrue();
+
+        assertThat(presenceStore.register(secondSession, SESSION_TTL))
+                .isTrue();
+
+        redisTemplate.delete(
+                RedisDriverPresenceStore.sessionKey(
+                        firstSession.sessionId()
+                )
+        );
+
+        assertThat(presenceStore.hasActiveSession(
+                driverId,
+                Instant.now()
+        )).isTrue();
+
+        assertThat(redisTemplate.opsForZSet().score(
+                RedisDriverPresenceStore.driverSessionsKey(driverId),
+                firstSession.sessionId()
+        )).isNull();
+    }
+
+    @Test
+    void shouldAllowOnlyOneConcurrentRegistrationForSameSessionId()
+            throws Exception {
+
+        UUID driverId = UUID.randomUUID();
+        DriverPresenceSession session = newSession(driverId);
+
+        int numberOfThreads = 10;
+
+        java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newFixedThreadPool(
+                        numberOfThreads
+                );
+
+        java.util.concurrent.CountDownLatch ready =
+                new java.util.concurrent.CountDownLatch(numberOfThreads);
+
+        java.util.concurrent.CountDownLatch start =
+                new java.util.concurrent.CountDownLatch(1);
+
+        try {
+            java.util.List<java.util.concurrent.Future<Boolean>> futures =
+                    new java.util.ArrayList<>();
+
+            for (int i = 0; i < numberOfThreads; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+
+                    return presenceStore.register(
+                            session,
+                            SESSION_TTL
+                    );
+                }));
+            }
+
+            ready.await();
+            start.countDown();
+
+            long successfulRegistrations = 0;
+
+            for (java.util.concurrent.Future<Boolean> future : futures) {
+                if (future.get()) {
+                    successfulRegistrations++;
+                }
+            }
+
+            assertThat(successfulRegistrations).isEqualTo(1);
+
+            assertThat(presenceStore.hasActiveSession(
+                    driverId,
+                    Instant.now()
+            )).isTrue();
+
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private DriverPresenceSession newSession(UUID driverId) {
         Instant connectedAt = Instant.now();
         String sessionId = UUID.randomUUID().toString();

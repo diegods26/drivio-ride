@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -143,15 +144,68 @@ public class RedisDriverPresenceStore implements DriverPresenceStore {
             """;
 
     private static final String CHECK_PRESENCE_SCRIPT = """
-            redis.call(
-                'ZREMRANGEBYSCORE',
+        local expectedMembers = #ARGV - 1
+        local actualMembers = redis.call('ZCARD', KEYS[1])
+
+        -- The index changed after Java read its members.
+        -- Retry with a fresh snapshot instead of using incomplete data.
+        if actualMembers ~= expectedMembers then
+            return -1
+        end
+
+        local activeSessions = 0
+
+        for i = 1, expectedMembers do
+            local sessionId = ARGV[i + 1]
+            local sessionKey = KEYS[i + 1]
+
+            local indexedExpiry = redis.call(
+                'ZSCORE',
                 KEYS[1],
-                '-inf',
-                ARGV[1]
+                sessionId
             )
 
-            return redis.call('ZCARD', KEYS[1])
-            """;
+            if not indexedExpiry then
+                return -1
+            end
+
+            local exists = redis.call('EXISTS', sessionKey)
+
+            if exists == 1 then
+                local owner = redis.call(
+                    'HGET',
+                    sessionKey,
+                    'driverId'
+                )
+
+                local sessionExpiry = redis.call(
+                    'HGET',
+                    sessionKey,
+                    'expiresAtEpochMilli'
+                )
+
+                local valid =
+                    owner ~= false
+                    and sessionExpiry ~= false
+                    and owner ~= nil
+                    and sessionExpiry ~= nil
+                    and owner ~= ''
+                    and tonumber(indexedExpiry) > tonumber(ARGV[1])
+                    and tonumber(sessionExpiry) > tonumber(ARGV[1])
+
+                if valid then
+                    activeSessions = activeSessions + 1
+                else
+                    redis.call('ZREM', KEYS[1], sessionId)
+                end
+            else
+                -- Remove orphaned index entry.
+                redis.call('ZREM', KEYS[1], sessionId)
+            end
+        end
+
+        return activeSessions
+        """;
 
     private final StringRedisTemplate redisTemplate;
 
@@ -291,13 +345,59 @@ public class RedisDriverPresenceStore implements DriverPresenceStore {
         Objects.requireNonNull(driverId, "Driver id is required");
         Objects.requireNonNull(now, "Current timestamp is required");
 
-        Long activeSessions = redisTemplate.execute(
-                checkPresenceScript,
-                List.of(driverSessionsKey(driverId)),
-                Long.toString(now.toEpochMilli())
-        );
+        String indexKey = driverSessionsKey(driverId);
+        long nowEpochMilli = now.toEpochMilli();
 
-        return activeSessions != null && activeSessions > 0;
+        /*
+         * The initial ZSET read discovers the session IDs.
+         * The Lua script receives every corresponding session key
+         * explicitly, preserving Redis Cluster compatibility.
+         *
+         * If the index changes between discovery and validation,
+         * the script returns -1 and we retry with a fresh snapshot.
+         */
+        int maxAttempts = 5;
+
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+
+            Set<String> sessionIds =
+                    redisTemplate.opsForZSet().range(indexKey, 0, -1);
+
+            if (sessionIds == null) {
+                sessionIds = Set.of();
+            }
+
+            List<String> keys = new java.util.ArrayList<>();
+            keys.add(indexKey);
+
+            List<String> arguments = new java.util.ArrayList<>();
+            arguments.add(Long.toString(nowEpochMilli));
+
+            for (String sessionId : sessionIds) {
+                keys.add(sessionKey(sessionId));
+                arguments.add(sessionId);
+            }
+
+            Long result = redisTemplate.execute(
+                    checkPresenceScript,
+                    keys,
+                    arguments.toArray(String[]::new)
+            );
+
+            if (result == null) {
+                return false;
+            }
+
+            if (result >= 0) {
+                return result > 0;
+            }
+        }
+
+        /*
+         * Under sustained concurrent index changes, fail closed:
+         * do not declare the driver present using an unverified snapshot.
+         */
+        return false;
     }
 
     static String sessionKey(String sessionId) {
