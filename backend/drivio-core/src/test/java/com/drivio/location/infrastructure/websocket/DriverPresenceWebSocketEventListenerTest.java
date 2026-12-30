@@ -1,4 +1,3 @@
-
 package com.drivio.location.infrastructure.websocket;
 
 import com.drivio.location.application.port.in.RegisterDriverPresenceSessionUseCase;
@@ -6,8 +5,7 @@ import com.drivio.location.application.port.in.RemoveDriverPresenceSessionUseCas
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
-import org.springframework.messaging.simp.stomp.StompCommand;
-import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.messaging.SessionConnectedEvent;
@@ -43,19 +41,21 @@ class DriverPresenceWebSocketEventListenerTest {
     void shouldRegisterPresenceWhenAuthenticatedSessionConnects() {
         SessionConnectedEvent event = new SessionConnectedEvent(
                 this,
-                message(SESSION_ID, principal(DRIVER_EMAIL))
+                message(SESSION_ID),
+                principal(DRIVER_EMAIL)
         );
-
-        listener.handleSessionConnected(event);
 
         assertNotNull(event.getUser());
         assertEquals(DRIVER_EMAIL, event.getUser().getName());
 
         assertEquals(
                 SESSION_ID,
-                org.springframework.messaging.simp.SimpMessageHeaderAccessor
-                        .getSessionId(event.getMessage().getHeaders())
+                SimpMessageHeaderAccessor.getSessionId(
+                        event.getMessage().getHeaders()
+                )
         );
+
+        listener.handleSessionConnected(event);
 
         verify(registerUseCase).register(DRIVER_EMAIL, SESSION_ID);
         verifyNoInteractions(removeUseCase);
@@ -65,24 +65,26 @@ class DriverPresenceWebSocketEventListenerTest {
     void shouldIgnoreConnectionWithoutPrincipal() {
         SessionConnectedEvent event = new SessionConnectedEvent(
                 this,
-                message(SESSION_ID, null)
+                message(SESSION_ID),
+                null
         );
 
         listener.handleSessionConnected(event);
 
-        verifyNoInteractions(registerUseCase);
+        verifyNoInteractions(registerUseCase, removeUseCase);
     }
 
     @Test
     void shouldIgnoreConnectionWithoutSessionId() {
         SessionConnectedEvent event = new SessionConnectedEvent(
                 this,
-                message(null, principal(DRIVER_EMAIL))
+                message(null),
+                principal(DRIVER_EMAIL)
         );
 
         listener.handleSessionConnected(event);
 
-        verifyNoInteractions(registerUseCase);
+        verifyNoInteractions(registerUseCase, removeUseCase);
     }
 
     @Test
@@ -93,29 +95,31 @@ class DriverPresenceWebSocketEventListenerTest {
 
         SessionConnectedEvent event = new SessionConnectedEvent(
                 this,
-                message(SESSION_ID, principal(DRIVER_EMAIL))
+                message(SESSION_ID),
+                principal(DRIVER_EMAIL)
         );
 
         listener.handleSessionConnected(event);
 
         verify(registerUseCase).register(DRIVER_EMAIL, SESSION_ID);
+        verifyNoInteractions(removeUseCase);
     }
 
     @Test
     void shouldRemoveOnlyDisconnectedSession() {
         SessionDisconnectEvent event = new SessionDisconnectEvent(
                 this,
-                message(SESSION_ID, principal(DRIVER_EMAIL)),
+                message(SESSION_ID),
                 SESSION_ID,
-                CloseStatus.NORMAL
+                CloseStatus.NORMAL,
+                principal(DRIVER_EMAIL)
         );
-
-        listener.handleSessionDisconnected(event);
 
         assertNotNull(event.getUser());
         assertEquals(DRIVER_EMAIL, event.getUser().getName());
-
         assertEquals(SESSION_ID, event.getSessionId());
+
+        listener.handleSessionDisconnected(event);
 
         verify(removeUseCase).remove(DRIVER_EMAIL, SESSION_ID);
         verifyNoInteractions(registerUseCase);
@@ -125,14 +129,15 @@ class DriverPresenceWebSocketEventListenerTest {
     void shouldIgnoreDisconnectionWithoutPrincipal() {
         SessionDisconnectEvent event = new SessionDisconnectEvent(
                 this,
-                message(SESSION_ID, null),
+                message(SESSION_ID),
                 SESSION_ID,
-                CloseStatus.NORMAL
+                CloseStatus.NORMAL,
+                null
         );
 
         listener.handleSessionDisconnected(event);
 
-        verifyNoInteractions(removeUseCase);
+        verifyNoInteractions(registerUseCase, removeUseCase);
     }
 
     @Test
@@ -143,27 +148,29 @@ class DriverPresenceWebSocketEventListenerTest {
 
         SessionDisconnectEvent event = new SessionDisconnectEvent(
                 this,
-                message(SESSION_ID, principal(DRIVER_EMAIL)),
+                message(SESSION_ID),
                 SESSION_ID,
-                CloseStatus.NORMAL
+                CloseStatus.NORMAL,
+                principal(DRIVER_EMAIL)
         );
 
         listener.handleSessionDisconnected(event);
 
         verify(removeUseCase).remove(DRIVER_EMAIL, SESSION_ID);
+        verifyNoInteractions(registerUseCase);
     }
 
-    private Message<byte[]> message(String sessionId, Principal principal) {
-        StompHeaderAccessor accessor =
-                StompHeaderAccessor.create(StompCommand.CONNECTED);
+    private Message<byte[]> message(String sessionId) {
+        var builder = MessageBuilder.withPayload(new byte[0]);
 
-        accessor.setSessionId(sessionId);
-        accessor.setUser(principal);
+        if (sessionId != null) {
+            builder.setHeader(
+                    SimpMessageHeaderAccessor.SESSION_ID_HEADER,
+                    sessionId
+            );
+        }
 
-        return MessageBuilder.createMessage(
-                new byte[0],
-                accessor.getMessageHeaders()
-        );
+        return builder.build();
     }
 
     private Principal principal(String name) {
