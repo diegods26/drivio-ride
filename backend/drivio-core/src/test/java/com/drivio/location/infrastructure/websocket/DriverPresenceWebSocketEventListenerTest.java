@@ -15,6 +15,8 @@ import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.*;
 
 class DriverPresenceWebSocketEventListenerTest {
@@ -45,6 +47,15 @@ class DriverPresenceWebSocketEventListenerTest {
         );
 
         listener.handleSessionConnected(event);
+
+        assertNotNull(event.getUser());
+        assertEquals(DRIVER_EMAIL, event.getUser().getName());
+
+        assertEquals(
+                SESSION_ID,
+                org.springframework.messaging.simp.SimpMessageHeaderAccessor
+                        .getSessionId(event.getMessage().getHeaders())
+        );
 
         verify(registerUseCase).register(DRIVER_EMAIL, SESSION_ID);
         verifyNoInteractions(removeUseCase);
@@ -100,6 +111,11 @@ class DriverPresenceWebSocketEventListenerTest {
         );
 
         listener.handleSessionDisconnected(event);
+
+        assertNotNull(event.getUser());
+        assertEquals(DRIVER_EMAIL, event.getUser().getName());
+
+        assertEquals(SESSION_ID, event.getSessionId());
 
         verify(removeUseCase).remove(DRIVER_EMAIL, SESSION_ID);
         verifyNoInteractions(registerUseCase);
