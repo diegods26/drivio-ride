@@ -26,6 +26,7 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
     private static final String PRIVATE_OFFER_SUBSCRIPTION = "/user/queue/driver-offers";
     private static final String PRIVATE_OFFER_ACK_SUBSCRIPTION = "/user/queue/driver-offers/ack";
     private static final String PRIVATE_OFFER_RESPONSE_SUBSCRIPTION = "/user/queue/driver-offers/response";
+    private static final String PRESENCE_HEARTBEAT_SEND_DESTINATION = "/app/driver-presence/heartbeat";
 
     private final JwtDecoder jwtDecoder;
     private final CurrentOnlineDriverProvider currentOnlineDriverProvider;
@@ -62,6 +63,12 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
         }
 
         String destination = accessor.getDestination();
+
+        if (command == StompCommand.SEND
+                && PRESENCE_HEARTBEAT_SEND_DESTINATION.equals(destination)) {
+            return message;
+        }
+
         if (command == StompCommand.SEND
                 && LOCATION_SEND_DESTINATION.equals(destination)) {
             return message;
