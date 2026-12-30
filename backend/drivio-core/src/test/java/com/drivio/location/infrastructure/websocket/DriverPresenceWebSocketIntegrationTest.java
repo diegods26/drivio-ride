@@ -84,40 +84,58 @@ class DriverPresenceWebSocketIntegrationTest {
     void shouldRegisterAndRemoveOnlyTheDisconnectedSession()
             throws Exception {
 
-        StompSession firstSession = connect();
-        StompSession secondSession = connect();
-
-        ArgumentCaptor<String> sessionIds =
+        ArgumentCaptor<String> firstSessionCaptor =
                 ArgumentCaptor.forClass(String.class);
 
+        ArgumentCaptor<String> secondSessionCaptor =
+                ArgumentCaptor.forClass(String.class);
+
+        StompSession firstSession = connect();
+
+        verify(registerUseCase, timeout(5_000))
+                .register(
+                        eq(DRIVER_EMAIL),
+                        firstSessionCaptor.capture()
+                );
+
+        String firstServerSessionId = firstSessionCaptor.getValue();
+
+        assertThat(firstServerSessionId).isNotBlank();
+
+        StompSession secondSession = connect();
+
         verify(registerUseCase, timeout(5_000).times(2))
-                .register(eq(DRIVER_EMAIL), sessionIds.capture());
+                .register(
+                        eq(DRIVER_EMAIL),
+                        secondSessionCaptor.capture()
+                );
 
         List<String> registeredSessionIds =
-                sessionIds.getAllValues();
+                secondSessionCaptor.getAllValues();
 
         assertThat(registeredSessionIds)
                 .hasSize(2)
-                .doesNotHaveDuplicates()
-                .allSatisfy(sessionId ->
-                        assertThat(sessionId).isNotBlank()
-                );
+                .doesNotHaveDuplicates();
 
-        String firstSessionId = registeredSessionIds.get(0);
-        String secondSessionId = registeredSessionIds.get(1);
+        String secondServerSessionId =
+                registeredSessionIds.get(1);
+
+        assertThat(secondServerSessionId)
+                .isNotBlank()
+                .isNotEqualTo(firstServerSessionId);
 
         firstSession.disconnect();
 
-        verify(removeUseCase, timeout(5_000).atLeastOnce())
-                .remove(DRIVER_EMAIL, firstSessionId);
+        verify(removeUseCase, timeout(5_000))
+                .remove(DRIVER_EMAIL, firstServerSessionId);
 
         verify(removeUseCase, never())
-                .remove(DRIVER_EMAIL, secondSessionId);
+                .remove(DRIVER_EMAIL, secondServerSessionId);
 
         secondSession.disconnect();
 
-        verify(removeUseCase, timeout(5_000).atLeastOnce())
-                .remove(DRIVER_EMAIL, secondSessionId);
+        verify(removeUseCase, timeout(5_000))
+                .remove(DRIVER_EMAIL, secondServerSessionId);
     }
 
     private StompSession connect() throws Exception {
