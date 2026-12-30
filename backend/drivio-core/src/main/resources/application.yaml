@@ -53,6 +53,8 @@ drivio:
   web:
     allowed-origins: ${DRIVIO_WEB_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:5173,http://localhost:19006}
   location:
+    presence:
+      session-ttl: 30s
     websocket:
       allowed-origins: ${DRIVIO_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4200}
     maximum-age: ${DRIVIO_LOCATION_MAXIMUM_AGE:15s}
