@@ -12,6 +12,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -25,7 +26,10 @@ import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.drivio.location.application.port.in.HeartbeatDriverPresenceSessionUseCase;
 
+import java.io.IOException;
 import java.lang.reflect.Type;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,11 +47,13 @@ import static org.mockito.Mockito.*;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
+@Import(DriverPresenceWebSocketTestConfiguration.class)
 class DriverPresenceWebSocketRedisIntegrationTest {
 
     private static final String DRIVER_EMAIL = "driver@example.com";
     private static final String TOKEN = "integration-token";
     private ThreadPoolTaskScheduler taskScheduler;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static final String HEARTBEAT_DESTINATION =
             "/app/driver-presence/heartbeat";
@@ -77,10 +83,17 @@ class DriverPresenceWebSocketRedisIntegrationTest {
     private RemoveDriverPresenceSessionUseCase removeUseCase;
 
     @Autowired
+    private DriverPresenceWebSocketTestConfiguration.StompSubscriptionSignal
+            subscriptionSignal;
+
+    @Autowired
     private CheckDriverPresenceUseCase checkPresenceUseCase;
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @MockitoSpyBean
+    private HeartbeatDriverPresenceSessionUseCase heartbeatUseCase;
 
     private final UUID driverId = UUID.randomUUID();
 
@@ -112,10 +125,7 @@ class DriverPresenceWebSocketRedisIntegrationTest {
         taskScheduler.setThreadNamePrefix("stomp-test-");
         taskScheduler.initialize();
 
-        stompClient = new WebSocketStompClient(
-                new StandardWebSocketClient()
-        );
-
+        stompClient = new WebSocketStompClient(new StandardWebSocketClient());
         stompClient.setTaskScheduler(taskScheduler);
     }
 
@@ -232,12 +242,18 @@ class DriverPresenceWebSocketRedisIntegrationTest {
         long previousHeartbeat = Long.parseLong(previousHeartbeatValue);
 
         CompletableFuture<JsonNode> acknowledgement =
-                subscribeToHeartbeatAcknowledgement(session);
+                subscribeToHeartbeatAcknowledgement(
+                        session,
+                        serverSessionId
+                );
 
         // Ensure the next heartbeat has a strictly newer millisecond timestamp.
         Thread.sleep(20);
 
         session.send(HEARTBEAT_DESTINATION, "");
+
+        verify(heartbeatUseCase, timeout(5_000))
+                .heartbeat(DRIVER_EMAIL, serverSessionId);
 
         JsonNode response = acknowledgement.get(5, TimeUnit.SECONDS);
 
@@ -281,11 +297,17 @@ class DriverPresenceWebSocketRedisIntegrationTest {
         awaitRedisSessionExpiration(redisSessionKey);
 
         CompletableFuture<JsonNode> acknowledgement =
-                subscribeToHeartbeatAcknowledgement(session);
+                subscribeToHeartbeatAcknowledgement(
+                        session,
+                        serverSessionId
+                );
 
         Thread.sleep(20);
 
         session.send(HEARTBEAT_DESTINATION, "");
+
+        verify(heartbeatUseCase, timeout(5_000))
+                .heartbeat(DRIVER_EMAIL, serverSessionId);
 
         JsonNode response = acknowledgement.get(5, TimeUnit.SECONDS);
 
@@ -332,51 +354,37 @@ class DriverPresenceWebSocketRedisIntegrationTest {
     }
 
     private CompletableFuture<JsonNode> subscribeToHeartbeatAcknowledgement(
-            StompSession session
+            StompSession session,
+            String serverSessionId
     ) throws Exception {
 
-        CompletableFuture<JsonNode> acknowledgement =
-                new CompletableFuture<>();
+        CompletableFuture<JsonNode> acknowledgement = new CompletableFuture<>();
 
-        CompletableFuture<Void> subscriptionReceipt =
-                new CompletableFuture<>();
+        CompletableFuture<Void> subscriptionProcessed =
+                subscriptionSignal.expect(serverSessionId);
 
-        // Solicita ao cliente STOMP um RECEIPT para a assinatura.
-        session.setAutoReceipt(true);
-
-        StompSession.Subscription subscription = session.subscribe(
+        session.subscribe(
                 HEARTBEAT_ACK_DESTINATION,
                 new StompFrameHandler() {
 
                     @Override
                     public Type getPayloadType(StompHeaders headers) {
-                        return JsonNode.class;
+                        return String.class;
                     }
 
                     @Override
-                    public void handleFrame(
-                            StompHeaders headers,
-                            Object payload
-                    ) {
-                        acknowledgement.complete((JsonNode) payload);
+                    public void handleFrame(StompHeaders headers, Object payload) {
+                        try {
+                            JsonNode json = objectMapper.readTree((String) payload);
+                            acknowledgement.complete(json);
+                        } catch (Exception exception) {
+                            acknowledgement.completeExceptionally(exception);
+                        }
                     }
                 }
         );
 
-        subscription.addReceiptTask(
-                () -> subscriptionReceipt.complete(null)
-        );
-
-        subscription.addReceiptLostTask(
-                () -> subscriptionReceipt.completeExceptionally(
-                        new IllegalStateException(
-                                "STOMP broker did not confirm heartbeat ACK subscription"
-                        )
-                )
-        );
-
-        // Só prossegue depois que o broker confirmar a assinatura.
-        subscriptionReceipt.get(5, TimeUnit.SECONDS);
+        subscriptionSignal.await(serverSessionId, subscriptionProcessed);
 
         return acknowledgement;
     }
