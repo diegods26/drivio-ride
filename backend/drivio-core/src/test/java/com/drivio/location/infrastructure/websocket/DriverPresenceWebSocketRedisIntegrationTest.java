@@ -4,6 +4,7 @@ import com.drivio.location.application.port.in.CheckDriverPresenceUseCase;
 import com.drivio.location.application.port.in.RegisterDriverPresenceSessionUseCase;
 import com.drivio.location.application.port.in.RemoveDriverPresenceSessionUseCase;
 import com.drivio.location.application.port.out.AuthenticatedDriverProvider;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
@@ -22,16 +24,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
+import java.lang.reflect.Type;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -42,6 +47,19 @@ class DriverPresenceWebSocketRedisIntegrationTest {
 
     private static final String DRIVER_EMAIL = "driver@example.com";
     private static final String TOKEN = "integration-token";
+    private ThreadPoolTaskScheduler taskScheduler;
+
+    private static final String HEARTBEAT_DESTINATION =
+            "/app/driver-presence/heartbeat";
+
+    private static final String HEARTBEAT_ACK_DESTINATION =
+            "/user/queue/driver-presence/heartbeat-ack";
+
+    private static final String SESSION_KEY_PREFIX =
+            "drivio:presence:{drivers}:session:";
+
+    private static final String DRIVER_SESSIONS_KEY_PREFIX =
+            "drivio:presence:{drivers}:driver:";
 
     @LocalServerPort
     private int port;
@@ -89,9 +107,16 @@ class DriverPresenceWebSocketRedisIntegrationTest {
                 DRIVER_EMAIL
         )).thenReturn(driverId);
 
+        taskScheduler = new ThreadPoolTaskScheduler();
+        taskScheduler.setPoolSize(1);
+        taskScheduler.setThreadNamePrefix("stomp-test-");
+        taskScheduler.initialize();
+
         stompClient = new WebSocketStompClient(
                 new StandardWebSocketClient()
         );
+
+        stompClient.setTaskScheduler(taskScheduler);
     }
 
     @AfterEach
@@ -104,17 +129,17 @@ class DriverPresenceWebSocketRedisIntegrationTest {
 
         stompClient.stop();
 
+        if (taskScheduler != null) {
+            taskScheduler.shutdown();
+        }
+
         registeredSessionIds.forEach(sessionId ->
                 redisTemplate.delete(
-                        "drivio:presence:{drivers}:session:" + sessionId
+                        sessionKey(sessionId)
                 )
         );
 
-        redisTemplate.delete(
-                "drivio:presence:{drivers}:driver:"
-                        + driverId
-                        + ":sessions"
-        );
+        redisTemplate.delete(driverSessionsKey());
     }
 
     @Test
@@ -160,7 +185,6 @@ class DriverPresenceWebSocketRedisIntegrationTest {
 
         assertThat(checkPresenceUseCase.isPresent(driverId)).isTrue();
 
-        // Disconnect only the first WebSocket session.
         firstSession.disconnect();
 
         verify(removeUseCase, timeout(5_000))
@@ -169,20 +193,108 @@ class DriverPresenceWebSocketRedisIntegrationTest {
         verify(removeUseCase, never())
                 .remove(DRIVER_EMAIL, secondServerSessionId);
 
-        // The second session must keep the driver present in Redis.
         assertThat(checkPresenceUseCase.isPresent(driverId)).isTrue();
 
-        // Disconnect the last remaining session.
         secondSession.disconnect();
 
         verify(removeUseCase, timeout(5_000))
                 .remove(DRIVER_EMAIL, secondServerSessionId);
 
-        // No active sessions remain.
         assertThat(checkPresenceUseCase.isPresent(driverId)).isFalse();
 
         verify(authenticatedDriverProvider, times(4))
                 .requireAuthenticatedDriver(DRIVER_EMAIL);
+    }
+
+    @Test
+    void shouldRenewPresenceThroughRealWebSocketAndRedis()
+            throws Exception {
+
+        StompSession session = connect();
+
+        String serverSessionId = captureRegisteredSessionId();
+        registeredSessionIds.add(serverSessionId);
+
+        String redisSessionKey = sessionKey(serverSessionId);
+
+        awaitRedisSession(redisSessionKey);
+
+        assertThat(checkPresenceUseCase.isPresent(driverId)).isTrue();
+
+        String previousHeartbeatValue =
+                (String) redisTemplate.opsForHash().get(
+                        redisSessionKey,
+                        "lastHeartbeatAtEpochMilli"
+                );
+
+        assertThat(previousHeartbeatValue).isNotNull();
+
+        long previousHeartbeat = Long.parseLong(previousHeartbeatValue);
+
+        CompletableFuture<JsonNode> acknowledgement =
+                subscribeToHeartbeatAcknowledgement(session);
+
+        // Ensure the next heartbeat has a strictly newer millisecond timestamp.
+        Thread.sleep(20);
+
+        session.send(HEARTBEAT_DESTINATION, "");
+
+        JsonNode response = acknowledgement.get(5, TimeUnit.SECONDS);
+
+        assertThat(response.get("renewed").asBoolean()).isTrue();
+        assertThat(response.get("errorCode").isNull()).isTrue();
+
+        String updatedHeartbeatValue =
+                (String) redisTemplate.opsForHash().get(
+                        redisSessionKey,
+                        "lastHeartbeatAtEpochMilli"
+                );
+
+        assertThat(updatedHeartbeatValue).isNotNull();
+        assertThat(Long.parseLong(updatedHeartbeatValue))
+                .isGreaterThan(previousHeartbeat);
+
+        assertThat(checkPresenceUseCase.isPresent(driverId)).isTrue();
+    }
+
+    @Test
+    void shouldNotRecreateExpiredSessionWhenHeartbeatIsReceived()
+            throws Exception {
+
+        StompSession session = connect();
+
+        String serverSessionId = captureRegisteredSessionId();
+        registeredSessionIds.add(serverSessionId);
+
+        String redisSessionKey = sessionKey(serverSessionId);
+
+        awaitRedisSession(redisSessionKey);
+
+        assertThat(checkPresenceUseCase.isPresent(driverId)).isTrue();
+
+        // Simulate Redis expiring the session key while the WebSocket remains open.
+        redisTemplate.expire(
+                redisSessionKey,
+                Duration.ofMillis(1)
+        );
+
+        awaitRedisSessionExpiration(redisSessionKey);
+
+        CompletableFuture<JsonNode> acknowledgement =
+                subscribeToHeartbeatAcknowledgement(session);
+
+        Thread.sleep(20);
+
+        session.send(HEARTBEAT_DESTINATION, "");
+
+        JsonNode response = acknowledgement.get(5, TimeUnit.SECONDS);
+
+        assertThat(response.get("renewed").asBoolean()).isFalse();
+        assertThat(response.get("errorCode").asText())
+                .isEqualTo("PRESENCE_SESSION_NOT_ACTIVE");
+
+        assertThat(redisTemplate.hasKey(redisSessionKey)).isFalse();
+        assertThat(checkPresenceUseCase.isPresent(driverId)).isFalse();
     }
 
     private StompSession connect() throws Exception {
@@ -204,5 +316,120 @@ class DriverPresenceWebSocketRedisIntegrationTest {
         sessions.add(session);
 
         return session;
+    }
+
+    private String captureRegisteredSessionId() {
+        ArgumentCaptor<String> sessionIdCaptor =
+                ArgumentCaptor.forClass(String.class);
+
+        verify(registerUseCase, timeout(5_000))
+                .register(
+                        eq(DRIVER_EMAIL),
+                        sessionIdCaptor.capture()
+                );
+
+        return sessionIdCaptor.getValue();
+    }
+
+    private CompletableFuture<JsonNode> subscribeToHeartbeatAcknowledgement(
+            StompSession session
+    ) throws Exception {
+
+        CompletableFuture<JsonNode> acknowledgement =
+                new CompletableFuture<>();
+
+        CompletableFuture<Void> subscriptionReceipt =
+                new CompletableFuture<>();
+
+        // Solicita ao cliente STOMP um RECEIPT para a assinatura.
+        session.setAutoReceipt(true);
+
+        StompSession.Subscription subscription = session.subscribe(
+                HEARTBEAT_ACK_DESTINATION,
+                new StompFrameHandler() {
+
+                    @Override
+                    public Type getPayloadType(StompHeaders headers) {
+                        return JsonNode.class;
+                    }
+
+                    @Override
+                    public void handleFrame(
+                            StompHeaders headers,
+                            Object payload
+                    ) {
+                        acknowledgement.complete((JsonNode) payload);
+                    }
+                }
+        );
+
+        subscription.addReceiptTask(
+                () -> subscriptionReceipt.complete(null)
+        );
+
+        subscription.addReceiptLostTask(
+                () -> subscriptionReceipt.completeExceptionally(
+                        new IllegalStateException(
+                                "STOMP broker did not confirm heartbeat ACK subscription"
+                        )
+                )
+        );
+
+        // Só prossegue depois que o broker confirmar a assinatura.
+        subscriptionReceipt.get(5, TimeUnit.SECONDS);
+
+        return acknowledgement;
+    }
+
+    private void awaitRedisSession(String redisSessionKey)
+            throws InterruptedException {
+
+        long deadline = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(5);
+
+        while (System.nanoTime() < deadline) {
+            if (Boolean.TRUE.equals(
+                    redisTemplate.hasKey(redisSessionKey)
+            )) {
+                return;
+            }
+
+            Thread.sleep(10);
+        }
+
+        throw new AssertionError(
+                "Redis session was not registered: " + redisSessionKey
+        );
+    }
+
+    private void awaitRedisSessionExpiration(String redisSessionKey)
+            throws InterruptedException {
+
+        long deadline = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(5);
+
+        while (System.nanoTime() < deadline) {
+            if (!Boolean.TRUE.equals(
+                    redisTemplate.hasKey(redisSessionKey)
+            )) {
+                return;
+            }
+
+            Thread.sleep(10);
+        }
+
+        throw new AssertionError(
+                "Redis session did not expire: " + redisSessionKey
+        );
+    }
+
+    private String sessionKey(String sessionId) {
+        return SESSION_KEY_PREFIX + sessionId;
+    }
+
+    private String driverSessionsKey() {
+        return DRIVER_SESSIONS_KEY_PREFIX
+                + driverId
+                + ":sessions";
     }
 }

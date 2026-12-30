@@ -27,6 +27,7 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
     private static final String PRIVATE_OFFER_ACK_SUBSCRIPTION = "/user/queue/driver-offers/ack";
     private static final String PRIVATE_OFFER_RESPONSE_SUBSCRIPTION = "/user/queue/driver-offers/response";
     private static final String PRESENCE_HEARTBEAT_SEND_DESTINATION = "/app/driver-presence/heartbeat";
+    private static final String PRIVATE_PRESENCE_HEARTBEAT_ACK_SUBSCRIPTION = "/user/queue/driver-presence/heartbeat-ack";
 
     private final JwtDecoder jwtDecoder;
     private final CurrentOnlineDriverProvider currentOnlineDriverProvider;
@@ -73,6 +74,7 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
                 && LOCATION_SEND_DESTINATION.equals(destination)) {
             return message;
         }
+
         if (command == StompCommand.SEND
                 && (OFFER_ACK_SEND_DESTINATION.equals(destination)
                 || OFFER_RESPONSE_SEND_DESTINATION.equals(destination))) {
@@ -80,10 +82,13 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
             // verifies ownership of the specific offer before changing its state.
             return message;
         }
+
         if (command == StompCommand.SUBSCRIBE
-                && PRIVATE_ACK_SUBSCRIPTION.equals(destination)) {
+                && (PRIVATE_ACK_SUBSCRIPTION.equals(destination)
+                || PRIVATE_PRESENCE_HEARTBEAT_ACK_SUBSCRIPTION.equals(destination))) {
             return message;
         }
+
         if (command == StompCommand.SUBSCRIBE
                 && (PRIVATE_OFFER_SUBSCRIPTION.equals(destination)
                 || PRIVATE_OFFER_ACK_SUBSCRIPTION.equals(destination)
@@ -91,6 +96,7 @@ public class DriverLocationStompSecurityInterceptor implements ChannelIntercepto
             requireOnlineDriver(accessor.getUser().getName());
             return message;
         }
+
         if (accessor.getMessageType() == SimpMessageType.HEARTBEAT) {
             return message;
         }
